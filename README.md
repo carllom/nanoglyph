@@ -1,6 +1,8 @@
-# vue-ts-template
+# NanoGlyph
 
-A reusable starting point for browser apps built with Vue 3 + TypeScript. Click **Use this template** on GitHub to start a new app from it.
+A browser-based bitmap font editor. Design fixed-width, monochrome bitmap fonts (or single glyphs, for icons) and export them for use in microcontroller projects.
+
+Domain terms (Font Project, Glyph, Grid, etc.) are defined in [CONTEXT.md](./CONTEXT.md). The current spec-in-progress is tracked on the [wayfinder map](https://github.com/carllom/nanoglyph/issues/1).
 
 ## Stack
 
@@ -10,23 +12,15 @@ A reusable starting point for browser apps built with Vue 3 + TypeScript. Click 
 - **State**: Pinia (installed and wired; no persistence plugin by default — see below)
 - **Icons**: [@lucide/vue](https://lucide.dev/)
 - **Unit tests**: Vitest + `@vue/test-utils` + `happy-dom`
-- **E2E tests**: Playwright (config + one example spec)
+- **E2E tests**: Playwright
 - **Linting/formatting**: ESLint (flat config, Vue + TypeScript rules) + Prettier
-- **CI/CD**: GitHub Actions — a `ci.yml` gate on every PR (lint, type-check, unit, e2e) and a `deploy.yml` that builds and deploys to GitHub Pages on push to `main`
+- **CI/CD**: GitHub Actions — `ci.yml` gates every PR (lint, type-check, unit, e2e); `deploy.yml` builds and deploys to GitHub Pages on push to `main`
 
-## Getting started from this template
-
-1. Click **Use this template** → **Create a new repository**.
-2. Clone your new repo and run `npm install`.
-3. In your new repo's GitHub settings, go to **Settings → Pages** and set **Source** to **GitHub Actions** (one-time, GitHub doesn't let this be pre-configured by a template).
-4. Update the `name` field in `package.json`.
-5. Start building — `npm run dev`.
-
-The deploy workflow reads the repository name automatically and passes it as Vite's `--base` flag, so the built site resolves correctly at `https://<owner>.github.io/<repo>/` without any edits. If you're deploying to a custom domain or a user/org root page instead, remove the `--base` flag in `deploy.yml`.
+Scaffolded from [carllom/vue-ts-template](https://github.com/carllom/vue-ts-template), the reusable base for this stack.
 
 ## Opt-in: persisting Pinia state
 
-Pinia is wired up, but no persistence plugin is installed by default — whether and how state should survive a reload is an app-level decision, not a template one. To add it:
+Pinia is wired up, but no persistence plugin is installed by default. To add it:
 
 ```sh
 npm install pinia-plugin-persistedstate
