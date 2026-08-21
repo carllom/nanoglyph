@@ -17,6 +17,17 @@ const router = createRouter({
       // which is lazy-loaded when the route is visited.
       component: () => import('../views/AboutView.vue'),
     },
+    // PROTOTYPE, wipe me — issue #9 (visual theme / color palette). Dev-only, never in production builds.
+    ...(import.meta.env.DEV
+      ? [
+          {
+            path: '/prototype/color-theme',
+            name: 'prototype-color-theme',
+            component: () => import('../views/prototype/ColorThemePrototype.vue'),
+            meta: { fullBleed: true },
+          },
+        ]
+      : []),
   ],
 })
 

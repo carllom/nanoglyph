@@ -1,10 +1,19 @@
 <script setup lang="ts">
-import { RouterLink, RouterView } from 'vue-router'
+import { watchEffect } from 'vue'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
 import HelloWorld from './components/HelloWorld.vue'
+
+const route = useRoute()
+
+// Full-bleed routes (e.g. the editor) opt out of the scaffold's demo shell
+// and #app's centered/max-width layout entirely — see main.css.
+watchEffect(() => {
+  document.body.classList.toggle('full-bleed', Boolean(route.meta.fullBleed))
+})
 </script>
 
 <template>
-  <header>
+  <header v-if="!route.meta.fullBleed">
     <img alt="Vue logo" class="logo" src="@/assets/logo.svg" width="125" height="125" />
 
     <div class="wrapper">

@@ -7,6 +7,20 @@
   font-weight: normal;
 }
 
+/* Full-bleed routes (e.g. the editor) opt out of the demo shell's centered,
+   max-width, two-column layout — toggled on <body> from App.vue. Selector
+   specificity (not source order) is what lets this win over the media query
+   below at any viewport width. */
+body.full-bleed {
+  display: block;
+}
+body.full-bleed #app {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  display: block;
+}
+
 a,
 .green {
   text-decoration: none;
