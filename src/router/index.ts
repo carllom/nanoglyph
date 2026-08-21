@@ -17,6 +17,17 @@ const router = createRouter({
       // which is lazy-loaded when the route is visited.
       component: () => import('../views/AboutView.vue'),
     },
+    // PROTOTYPE, wipe me — issue #8 (editor layout). Dev-only, never in production builds.
+    ...(import.meta.env.DEV
+      ? [
+          {
+            path: '/prototype/editor-layout',
+            name: 'prototype-editor-layout',
+            component: () => import('../views/prototype/EditorLayoutPrototype.vue'),
+            meta: { fullBleed: true },
+          },
+        ]
+      : []),
   ],
 })
 
