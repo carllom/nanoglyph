@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { type Grid, blankGlyph, bitForColumn, isBitSet } from '@/lib/bitmap'
 import { CHARACTER_SET_MIN, characterSetCodes } from '@/lib/characterSet'
+import { validateGridSize } from '@/lib/gridSize'
 
 export type { Grid }
 
@@ -19,21 +20,47 @@ interface HistoryEntry {
   after: number
 }
 
-export const useFontProjectStore = defineStore('fontProject', () => {
-  const grid = ref<Grid>({ ...GRID_8X8 })
+// Character Set: the fixed range of code points (CONTEXT.md, fixed at
+// project creation), each with its own independent Glyph bitmap in the
+// Glyph Set.
+const characterSet: number[] = characterSetCodes()
 
-  // Character Set: the fixed range of code points (CONTEXT.md), each with
-  // its own independent Glyph bitmap in the Glyph Set.
-  const characterSet: number[] = characterSetCodes()
-  const glyphSet = ref<Map<number, number[]>>(
-    new Map(characterSet.map((code) => [code, blankGlyph(GRID_8X8.height)])),
-  )
+function blankGlyphSet(height: number): Map<number, number[]> {
+  return new Map(characterSet.map((code) => [code, blankGlyph(height)]))
+}
+
+export const useFontProjectStore = defineStore('fontProject', () => {
+  const name = ref<string>('')
+  const hasProject = ref<boolean>(false)
+  const grid = ref<Grid>({ ...GRID_8X8 })
+  const glyphSet = ref<Map<number, number[]>>(blankGlyphSet(GRID_8X8.height))
   const currentCharCode = ref<number>(characterSet[0] ?? CHARACTER_SET_MIN)
 
   const undoStack = ref<HistoryEntry[]>([])
   const redoStack = ref<HistoryEntry[]>([])
   const canUndo = computed(() => undoStack.value.length > 0)
   const canRedo = computed(() => redoStack.value.length > 0)
+
+  // Starts a new Font Project: a fresh blank Glyph Set at the chosen Grid
+  // size, covering the full printable-ASCII Character Set, with history
+  // cleared. Returns false (making no changes) if the name or Grid is
+  // invalid — callers get immediate feedback from validateGridSize/name
+  // checks before ever reaching here, but the store re-validates rather
+  // than trusting any caller blindly, matching setPixel's bounds-checking.
+  function createProject(rawName: string, size: Grid): boolean {
+    const trimmedName = rawName.trim()
+    if (trimmedName.length === 0) return false
+    if (validateGridSize(size) !== null) return false
+
+    name.value = trimmedName
+    grid.value = { ...size }
+    glyphSet.value = blankGlyphSet(size.height)
+    currentCharCode.value = characterSet[0] ?? CHARACTER_SET_MIN
+    undoStack.value = []
+    redoStack.value = []
+    hasProject.value = true
+    return true
+  }
 
   const glyph = computed(
     () => glyphSet.value.get(currentCharCode.value) ?? blankGlyph(grid.value.height),
@@ -108,6 +135,9 @@ export const useFontProjectStore = defineStore('fontProject', () => {
   }
 
   return {
+    name,
+    hasProject,
+    createProject,
     grid,
     characterSet,
     glyphSet,

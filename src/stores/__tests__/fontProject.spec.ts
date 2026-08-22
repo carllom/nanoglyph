@@ -273,4 +273,64 @@ describe('fontProject store', () => {
       expect(store.canRedo).toBe(false)
     })
   })
+
+  describe('createProject', () => {
+    it('has no project until createProject succeeds', () => {
+      const store = useFontProjectStore()
+
+      expect(store.hasProject).toBe(false)
+    })
+
+    it('sets the name, Grid, and a full blank ASCII Character Set on success', () => {
+      const store = useFontProjectStore()
+
+      const ok = store.createProject('My Font', { width: 5, height: 7 })
+
+      expect(ok).toBe(true)
+      expect(store.hasProject).toBe(true)
+      expect(store.name).toBe('My Font')
+      expect(store.grid).toEqual({ width: 5, height: 7 })
+      expect(store.characterSet).toHaveLength(95)
+      expect(store.glyphSet.size).toBe(95)
+      expect(store.glyph).toEqual([0, 0, 0, 0, 0, 0, 0])
+      expect(store.currentCharCode).toBe(store.characterSet[0])
+    })
+
+    it('trims surrounding whitespace from the name', () => {
+      const store = useFontProjectStore()
+
+      store.createProject('  My Font  ', { width: 8, height: 8 })
+
+      expect(store.name).toBe('My Font')
+    })
+
+    it('rejects a blank or whitespace-only name, leaving hasProject false', () => {
+      const store = useFontProjectStore()
+
+      expect(store.createProject('', { width: 8, height: 8 })).toBe(false)
+      expect(store.createProject('   ', { width: 8, height: 8 })).toBe(false)
+      expect(store.hasProject).toBe(false)
+    })
+
+    it('rejects a Grid outside the 3x3-32x32 bounds, leaving hasProject false', () => {
+      const store = useFontProjectStore()
+
+      expect(store.createProject('My Font', { width: 2, height: 8 })).toBe(false)
+      expect(store.createProject('My Font', { width: 8, height: 33 })).toBe(false)
+      expect(store.hasProject).toBe(false)
+    })
+
+    it('discards prior edits and undo/redo history', () => {
+      const store = useFontProjectStore()
+
+      store.paintPixel(0, 0)
+      expect(store.canUndo).toBe(true)
+
+      store.createProject('Fresh Start', { width: 8, height: 8 })
+
+      expect(store.canUndo).toBe(false)
+      expect(store.canRedo).toBe(false)
+      expect(store.glyph).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
+    })
+  })
 })
