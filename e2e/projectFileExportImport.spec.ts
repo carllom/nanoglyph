@@ -14,7 +14,7 @@ test('exporting then importing a Project File reproduces the same Font Project',
   await page.getByTestId('grid-preset-custom').click()
   await page.getByTestId('custom-width-input').fill('5')
   await page.getByTestId('custom-height-input').fill('7')
-  await page.locator('form').getByRole('button', { name: 'Create Project' }).click()
+  await page.getByTestId('create-project-submit').click()
 
   await expect(page.locator('.glyph-canvas')).toBeVisible()
   await page.locator('.glyph-canvas [data-testid="pixel"]').first().click()

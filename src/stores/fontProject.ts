@@ -33,6 +33,12 @@ function blankGlyphSet(height: number): Map<number, number[]> {
 export const useFontProjectStore = defineStore('fontProject', () => {
   const name = ref<string>('')
   const hasProject = ref<boolean>(false)
+  // Stable identity for the open Font Project, independent of its name —
+  // this is what the persistence layer keys IndexedDB records by, so
+  // multiple Font Projects can be saved (and told apart) at once. Not part
+  // of ProjectState/the Project File format itself, which stays identity-
+  // agnostic; the persistence layer pairs the two when it needs both.
+  const currentProjectId = ref<string | null>(null)
   const grid = ref<Grid>({ ...GRID_8X8 })
   const glyphSet = ref<Map<number, number[]>>(blankGlyphSet(GRID_8X8.height))
   const currentCharCode = ref<number>(characterSet[0] ?? CHARACTER_SET_MIN)
@@ -44,9 +50,10 @@ export const useFontProjectStore = defineStore('fontProject', () => {
 
   // Shared by createProject/restoreProject so "start editing this Font
   // Project" is one code path regardless of whether its Glyph Set is fresh
-  // or came from an autosave: adopt name/Grid/glyphs, reset history and the
-  // current glyph, and mark a project as open.
-  function loadState(newName: string, size: Grid, glyphs: Map<number, number[]>): void {
+  // or came from an autosave: adopt the id/name/Grid/glyphs, reset history
+  // and the current glyph, and mark a project as open.
+  function loadState(id: string, newName: string, size: Grid, glyphs: Map<number, number[]>): void {
+    currentProjectId.value = id
     name.value = newName
     grid.value = { ...size }
     glyphSet.value = glyphs
@@ -57,31 +64,31 @@ export const useFontProjectStore = defineStore('fontProject', () => {
   }
 
   // Starts a new Font Project: a fresh blank Glyph Set at the chosen Grid
-  // size, covering the full printable-ASCII Character Set. Returns false
-  // (making no changes) if the name or Grid is invalid — callers get
-  // immediate feedback from validateGridSize/name checks before ever
-  // reaching here, but the store re-validates rather than trusting any
-  // caller blindly, matching setPixel's bounds-checking.
+  // size, covering the full printable-ASCII Character Set, under a freshly
+  // generated id. Returns false (making no changes) if the name or Grid is
+  // invalid — callers get immediate feedback from validateGridSize/name
+  // checks before ever reaching here, but the store re-validates rather
+  // than trusting any caller blindly, matching setPixel's bounds-checking.
   function createProject(rawName: string, size: Grid): boolean {
     const trimmedName = rawName.trim()
     if (trimmedName.length === 0) return false
     if (validateGridSize(size) !== null) return false
 
-    loadState(trimmedName, size, blankGlyphSet(size.height))
+    loadState(crypto.randomUUID(), trimmedName, size, blankGlyphSet(size.height))
     return true
   }
 
   // Adopts a previously-saved Font Project (from autosave or an imported
-  // Project File). Unlike createProject, the caller (persistence layer) has
-  // already decoded and validated the shape, so this only needs to fill in
-  // a blank bitmap for any Character Set code point the saved data doesn't
-  // have — the Character Set is fixed, so it can't itself have grown or
-  // shrunk between saving and restoring.
-  function restoreProject(state: ProjectState): void {
+  // Project File) under its existing id. Unlike createProject, the caller
+  // (persistence layer) has already decoded and validated the shape, so
+  // this only needs to fill in a blank bitmap for any Character Set code
+  // point the saved data doesn't have — the Character Set is fixed, so it
+  // can't itself have grown or shrunk between saving and restoring.
+  function restoreProject(id: string, state: ProjectState): void {
     const glyphs = new Map(
       characterSet.map((code) => [code, state.glyphSet.get(code) ?? blankGlyph(state.grid.height)]),
     )
-    loadState(state.name, state.grid, glyphs)
+    loadState(id, state.name, state.grid, glyphs)
   }
 
   const glyph = computed(
@@ -169,6 +176,7 @@ export const useFontProjectStore = defineStore('fontProject', () => {
   return {
     name,
     hasProject,
+    currentProjectId,
     createProject,
     restoreProject,
     grid,

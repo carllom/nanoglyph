@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { downloadProjectFile, readProjectFile } from '@/persistence/projectFileTransfer'
+import { importAndOpenProject } from '@/persistence/projectSwitcher'
 import { useFontProjectStore } from '@/stores/fontProject'
 
 const fontProject = useFontProjectStore()
@@ -23,22 +24,20 @@ async function onFileSelected(event: Event): Promise<void> {
 
   importError.value = null
 
-  // Importing replaces the current Font Project outright (autosave then
-  // immediately persists over the old one), so confirm before discarding
-  // in-progress work the user hasn't exported themselves.
-  if (
-    fontProject.hasProject &&
-    !window.confirm('Importing will replace the current project. Continue?')
-  ) {
-    return
-  }
-
   const result = await readProjectFile(file)
   if (!result.ok) {
     importError.value = result.error
     return
   }
-  fontProject.restoreProject(result.value)
+  // Imports open as a new, independent Font Project (added to the saved
+  // list) rather than overwriting whatever's currently open — the
+  // currently open project is saved first, not discarded.
+  try {
+    await importAndOpenProject(result.value)
+  } catch (error) {
+    console.error('Failed to import Project File:', error)
+    importError.value = 'Could not import the project. Please try again.'
+  }
 }
 </script>
 

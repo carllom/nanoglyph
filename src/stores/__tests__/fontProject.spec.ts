@@ -296,6 +296,18 @@ describe('fontProject store', () => {
       expect(store.currentCharCode).toBe(store.characterSet[0])
     })
 
+    it('generates a fresh id for each new project', () => {
+      const store = useFontProjectStore()
+
+      store.createProject('First', { width: 8, height: 8 })
+      const firstId = store.currentProjectId
+      store.createProject('Second', { width: 8, height: 8 })
+
+      expect(firstId).toEqual(expect.any(String))
+      expect(store.currentProjectId).toEqual(expect.any(String))
+      expect(store.currentProjectId).not.toBe(firstId)
+    })
+
     it('trims surrounding whitespace from the name', () => {
       const store = useFontProjectStore()
 
@@ -335,10 +347,10 @@ describe('fontProject store', () => {
   })
 
   describe('restoreProject', () => {
-    it('adopts the given name, Grid, and glyph bitmaps, and sets hasProject', () => {
+    it('adopts the given id, name, Grid, and glyph bitmaps, and sets hasProject', () => {
       const store = useFontProjectStore()
 
-      store.restoreProject({
+      store.restoreProject('project-1', {
         name: 'Restored Font',
         grid: { width: 5, height: 7 },
         characterSet: store.characterSet,
@@ -346,6 +358,7 @@ describe('fontProject store', () => {
       })
 
       expect(store.hasProject).toBe(true)
+      expect(store.currentProjectId).toBe('project-1')
       expect(store.name).toBe('Restored Font')
       expect(store.grid).toEqual({ width: 5, height: 7 })
       expect(store.glyphSet.get(65)).toEqual([1, 2, 3, 4, 5, 6, 7])
@@ -354,7 +367,7 @@ describe('fontProject store', () => {
     it('fills in a blank bitmap for any Character Set code point missing from the restored data', () => {
       const store = useFontProjectStore()
 
-      store.restoreProject({
+      store.restoreProject('project-1', {
         name: 'Partial',
         grid: { width: 8, height: 8 },
         characterSet: store.characterSet,
@@ -372,7 +385,7 @@ describe('fontProject store', () => {
       store.paintPixel(0, 0)
       expect(store.canUndo).toBe(true)
 
-      store.restoreProject({
+      store.restoreProject('project-1', {
         name: 'Restored',
         grid: { width: 8, height: 8 },
         characterSet: store.characterSet,

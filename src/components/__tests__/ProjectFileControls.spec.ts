@@ -1,9 +1,12 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import 'fake-indexeddb/auto'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import ProjectFileControls from '../ProjectFileControls.vue'
 import { useFontProjectStore } from '@/stores/fontProject'
+import { listSavedProjects } from '@/persistence/autosave'
 import * as projectFileTransfer from '@/persistence/projectFileTransfer'
+import * as projectSwitcherModule from '@/persistence/projectSwitcher'
 
 function mountControls() {
   return mount(ProjectFileControls)
@@ -12,14 +15,8 @@ function mountControls() {
 describe('ProjectFileControls', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    indexedDB = new IDBFactory()
     vi.restoreAllMocks()
-  })
-
-  // happy-dom doesn't implement window.confirm, so it can't be vi.spyOn'd —
-  // it must be assigned directly, and un-assigned again so it doesn't leak
-  // into other tests in this file.
-  afterEach(() => {
-    Reflect.deleteProperty(window, 'confirm')
   })
 
   it('hides the Export button when there is no project yet', () => {
@@ -46,7 +43,7 @@ describe('ProjectFileControls', () => {
     expect(state.glyphSet).toBe(store.glyphSet)
   })
 
-  it('importing a valid file restores the Font Project from it', async () => {
+  it('importing a valid file opens it as a new project, alongside whatever was already open', async () => {
     const decoded = {
       name: 'Imported Font',
       grid: { width: 8, height: 8 },
@@ -54,43 +51,22 @@ describe('ProjectFileControls', () => {
       glyphSet: new Map([[65, [1, 2, 3, 4, 5, 6, 7, 8]]]),
     }
     vi.spyOn(projectFileTransfer, 'readProjectFile').mockResolvedValue({ ok: true, value: decoded })
-    const wrapper = mountControls()
-    const store = useFontProjectStore()
-    const file = new File(['{}'], 'font.nanoglyph.json', { type: 'application/json' })
-
-    const input = wrapper.get('[data-testid="import-project-input"]')
-    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
-    await input.trigger('change')
-    await wrapper.vm.$nextTick()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-
-    expect(store.hasProject).toBe(true)
-    expect(store.name).toBe('Imported Font')
-  })
-
-  it('confirms before replacing an already-open project on import', async () => {
-    const decoded = {
-      name: 'Imported Font',
-      grid: { width: 8, height: 8 },
-      characterSet: [65],
-      glyphSet: new Map([[65, [1, 2, 3, 4, 5, 6, 7, 8]]]),
-    }
-    vi.spyOn(projectFileTransfer, 'readProjectFile').mockResolvedValue({ ok: true, value: decoded })
-    const confirmSpy = vi.fn().mockReturnValue(false)
-    window.confirm = confirmSpy
     const store = useFontProjectStore()
     store.createProject('Existing Font', { width: 8, height: 8 })
+    const existingId = store.currentProjectId
     const wrapper = mountControls()
     const file = new File(['{}'], 'font.nanoglyph.json', { type: 'application/json' })
 
     const input = wrapper.get('[data-testid="import-project-input"]')
     Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
     await input.trigger('change')
-    await wrapper.vm.$nextTick()
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await vi.waitFor(() => expect(store.name).toBe('Imported Font'))
 
-    expect(confirmSpy).toHaveBeenCalledOnce()
-    expect(store.name).toBe('Existing Font')
+    expect(store.hasProject).toBe(true)
+    expect(store.currentProjectId).not.toBe(existingId)
+
+    const names = (await listSavedProjects()).map((p) => p.name).sort()
+    expect(names).toEqual(['Existing Font', 'Imported Font'])
   })
 
   it('shows an error and does not touch the store when the imported file is invalid', async () => {
@@ -105,11 +81,32 @@ describe('ProjectFileControls', () => {
     const input = wrapper.get('[data-testid="import-project-input"]')
     Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
     await input.trigger('change')
-    await wrapper.vm.$nextTick()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    await wrapper.vm.$nextTick()
+    await flushPromises()
 
     expect(store.hasProject).toBe(false)
     expect(wrapper.find('[data-testid="import-error"]').text()).toMatch(/JSON/i)
+  })
+
+  it('shows an error if the decoded file fails to open as a new project', async () => {
+    const decoded = {
+      name: 'Imported Font',
+      grid: { width: 8, height: 8 },
+      characterSet: [65],
+      glyphSet: new Map([[65, [1, 2, 3, 4, 5, 6, 7, 8]]]),
+    }
+    vi.spyOn(projectFileTransfer, 'readProjectFile').mockResolvedValue({ ok: true, value: decoded })
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(projectSwitcherModule, 'importAndOpenProject').mockRejectedValue(new Error('boom'))
+    const wrapper = mountControls()
+    const store = useFontProjectStore()
+    const file = new File(['{}'], 'font.nanoglyph.json', { type: 'application/json' })
+
+    const input = wrapper.get('[data-testid="import-project-input"]')
+    Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+    await input.trigger('change')
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="import-error"]').exists()).toBe(true))
+
+    expect(store.hasProject).toBe(false)
+    consoleSpy.mockRestore()
   })
 })
