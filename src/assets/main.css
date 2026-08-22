@@ -1,1 +1,19 @@
 @import './base.css';
+
+#app {
+  min-height: 100vh;
+}
+
+/* The project list is a conventional centered page. The editor
+   (body.full-bleed, toggled from App.vue based on route meta) opts out
+   entirely so its own header/sidebar/canvas/preview grid can own the full
+   viewport instead. */
+body:not(.full-bleed) #app {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 24px 16px;
+}
+
+body.full-bleed #app {
+  height: 100vh;
+}
