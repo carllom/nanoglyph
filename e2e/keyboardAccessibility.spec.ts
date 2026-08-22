@@ -105,6 +105,27 @@ test('all UI chrome -- buttons, inputs, navigation, project list -- is reachable
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('current-glyph-label')).toContainText('0x22')
 
+  // Undo/Redo are chrome too, just disabled (and so out of tab order, by
+  // design) until there's history -- one mouse click on the exempted Canvas
+  // creates that history, then Undo/Redo are driven via keyboard like
+  // everything else.
+  const paintedPixel = page.locator('.glyph-canvas [data-testid="pixel"][data-row="0"][data-col="0"]')
+  await paintedPixel.click()
+  await expect(paintedPixel).toHaveClass(/pixel--on/)
+
+  await tabTo(page, page.getByTestId('undo-button'))
+  await page.keyboard.press('Enter')
+  await expect(paintedPixel).not.toHaveClass(/pixel--on/)
+
+  // Undoing empties the history, which disables the Undo button out from
+  // under its own focus -- browsers reset focus to <body> when a focused
+  // control becomes disabled, so this next tabTo sweeps from the very top
+  // of the document rather than one short hop. That's exactly the class of
+  // scenario the generous default maxPresses budget exists for.
+  await tabTo(page, page.getByTestId('redo-button'))
+  await page.keyboard.press('Enter')
+  await expect(paintedPixel).toHaveClass(/pixel--on/)
+
   const previewTextInput = page.getByTestId('preview-text-input')
   await tabTo(page, previewTextInput)
   const previewTextBefore = await previewTextInput.inputValue()
