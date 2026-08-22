@@ -32,7 +32,10 @@ function bitmapFor(code: number): number[] {
       :data-code="code"
       @click="emit('select', code)"
     >
-      <span class="glyph-tile__label">{{ String.fromCharCode(code) }} {{ hexLabel(code) }}</span>
+      <span class="glyph-tile__label">
+        <span class="glyph-tile__char">{{ String.fromCharCode(code) }}</span>
+        <span class="glyph-tile__hex">{{ hexLabel(code) }}</span>
+      </span>
       <PixelGrid
         :grid="grid"
         :bitmap="bitmapFor(code)"
@@ -58,18 +61,36 @@ function bitmapFor(code: number): number[] {
   gap: 4px;
   padding: 6px;
   background: none;
-  border: 1px solid var(--tile-border, #999999);
+  border: 1px solid var(--tile-line);
+  border-radius: 4px;
   cursor: pointer;
 }
 
+.glyph-tile:hover {
+  background: var(--accent-bg);
+}
+
 .glyph-tile--current {
-  border-color: var(--tile-border-current, #2266dd);
+  border-color: var(--accent);
+  background: var(--accent-bg);
   border-width: 2px;
 }
 
 .glyph-tile__label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   font-family: monospace;
-  font-size: 11px;
-  white-space: pre;
+  line-height: 1.3;
+}
+
+.glyph-tile__char {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.glyph-tile__hex {
+  font-size: 10px;
+  color: var(--text-muted);
 }
 </style>

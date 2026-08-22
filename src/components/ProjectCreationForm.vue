@@ -117,14 +117,12 @@ function onSubmit(): void {
 
 button[data-testid='grid-preset'],
 button[data-testid='grid-preset-custom'] {
-  padding: 6px 10px;
-  border: 1px solid var(--tile-border, #999999);
-  background: none;
-  cursor: pointer;
+  border: 1px solid var(--tile-line);
 }
 
 button.selected {
-  border-color: var(--tile-border-current, #2266dd);
+  border-color: var(--accent);
+  background: var(--accent-bg);
   border-width: 2px;
 }
 
@@ -132,10 +130,5 @@ button.selected {
   display: flex;
   gap: 12px;
   margin-top: 8px;
-}
-
-.error {
-  color: #c0392b;
-  font-size: 0.9em;
 }
 </style>

@@ -69,13 +69,12 @@ function select(id: string): void {
 
 .project-switcher__list button {
   padding: 4px 10px;
-  border: 1px solid var(--tile-border, #999999);
-  background: none;
-  cursor: pointer;
+  border: 1px solid var(--tile-line);
 }
 
 .project-switcher__item--current {
-  border-color: var(--tile-border-current, #2266dd);
+  border-color: var(--accent);
+  background: var(--accent-bg);
   border-width: 2px;
 }
 </style>

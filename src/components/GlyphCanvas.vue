@@ -48,8 +48,16 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   margin-bottom: 8px;
 }
 
+.glyph-canvas__nav button {
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+
 .glyph-canvas__label {
   font-family: monospace;
+  color: var(--text-primary);
   white-space: pre;
 }
 </style>

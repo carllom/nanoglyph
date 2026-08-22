@@ -82,9 +82,4 @@ async function onFileSelected(event: Event): Promise<void> {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
 }
-
-.error {
-  color: #c0392b;
-  font-size: 0.9em;
-}
 </style>

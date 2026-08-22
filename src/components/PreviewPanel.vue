@@ -18,11 +18,11 @@ const scales = [1, 2, 3, 4]
 <template>
   <div class="preview">
     <div class="preview__controls">
-      <label>
+      <label class="preview__label">
         Preview text
         <input v-model="text" type="text" data-testid="preview-text-input" />
       </label>
-      <label>
+      <label class="preview__label">
         Spacing
         <input
           v-model.number="spacing"
@@ -49,10 +49,21 @@ const scales = [1, 2, 3, 4]
 </template>
 
 <style scoped>
+.preview {
+  padding: 12px 16px;
+  border-top: 1px solid var(--border-panel);
+  background: var(--bg-panel);
+}
+
 .preview__controls {
   display: flex;
   gap: 16px;
   margin-bottom: 8px;
+}
+
+.preview__label {
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .preview__scales {
@@ -70,6 +81,7 @@ const scales = [1, 2, 3, 4]
 
 .preview__scale-label {
   font-family: monospace;
+  color: var(--text-muted);
   width: 2em;
 }
 </style>
