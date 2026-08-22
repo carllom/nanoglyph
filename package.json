@@ -33,6 +33,7 @@
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-playwright": "^2.10.5",
     "eslint-plugin-vue": "~10.9.2",
+    "fake-indexeddb": "^6.2.5",
     "happy-dom": "^20.11.6",
     "jiti": "^2.7.0",
     "npm-run-all2": "^9.0.2",

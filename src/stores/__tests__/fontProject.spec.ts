@@ -333,4 +333,54 @@ describe('fontProject store', () => {
       expect(store.glyph).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
     })
   })
+
+  describe('restoreProject', () => {
+    it('adopts the given name, Grid, and glyph bitmaps, and sets hasProject', () => {
+      const store = useFontProjectStore()
+
+      store.restoreProject({
+        name: 'Restored Font',
+        grid: { width: 5, height: 7 },
+        characterSet: store.characterSet,
+        glyphSet: new Map([[65, [1, 2, 3, 4, 5, 6, 7]]]),
+      })
+
+      expect(store.hasProject).toBe(true)
+      expect(store.name).toBe('Restored Font')
+      expect(store.grid).toEqual({ width: 5, height: 7 })
+      expect(store.glyphSet.get(65)).toEqual([1, 2, 3, 4, 5, 6, 7])
+    })
+
+    it('fills in a blank bitmap for any Character Set code point missing from the restored data', () => {
+      const store = useFontProjectStore()
+
+      store.restoreProject({
+        name: 'Partial',
+        grid: { width: 8, height: 8 },
+        characterSet: store.characterSet,
+        glyphSet: new Map([[65, [1, 0, 0, 0, 0, 0, 0, 0]]]),
+      })
+
+      expect(store.glyphSet.size).toBe(95)
+      expect(store.glyphSet.get(32)).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
+    })
+
+    it('discards any prior undo/redo history and resets the current glyph', () => {
+      const store = useFontProjectStore()
+
+      store.selectGlyph(66)
+      store.paintPixel(0, 0)
+      expect(store.canUndo).toBe(true)
+
+      store.restoreProject({
+        name: 'Restored',
+        grid: { width: 8, height: 8 },
+        characterSet: store.characterSet,
+        glyphSet: new Map(),
+      })
+
+      expect(store.canUndo).toBe(false)
+      expect(store.currentCharCode).toBe(store.characterSet[0])
+    })
+  })
 })

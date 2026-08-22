@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { type Grid, blankGlyph, bitForColumn, isBitSet } from '@/lib/bitmap'
 import { CHARACTER_SET_MIN, characterSetCodes } from '@/lib/characterSet'
 import { validateGridSize } from '@/lib/gridSize'
+import type { ProjectState } from '@/lib/projectFile'
 
 export type { Grid }
 
@@ -41,25 +42,46 @@ export const useFontProjectStore = defineStore('fontProject', () => {
   const canUndo = computed(() => undoStack.value.length > 0)
   const canRedo = computed(() => redoStack.value.length > 0)
 
+  // Shared by createProject/restoreProject so "start editing this Font
+  // Project" is one code path regardless of whether its Glyph Set is fresh
+  // or came from an autosave: adopt name/Grid/glyphs, reset history and the
+  // current glyph, and mark a project as open.
+  function loadState(newName: string, size: Grid, glyphs: Map<number, number[]>): void {
+    name.value = newName
+    grid.value = { ...size }
+    glyphSet.value = glyphs
+    currentCharCode.value = characterSet[0] ?? CHARACTER_SET_MIN
+    undoStack.value = []
+    redoStack.value = []
+    hasProject.value = true
+  }
+
   // Starts a new Font Project: a fresh blank Glyph Set at the chosen Grid
-  // size, covering the full printable-ASCII Character Set, with history
-  // cleared. Returns false (making no changes) if the name or Grid is
-  // invalid — callers get immediate feedback from validateGridSize/name
-  // checks before ever reaching here, but the store re-validates rather
-  // than trusting any caller blindly, matching setPixel's bounds-checking.
+  // size, covering the full printable-ASCII Character Set. Returns false
+  // (making no changes) if the name or Grid is invalid — callers get
+  // immediate feedback from validateGridSize/name checks before ever
+  // reaching here, but the store re-validates rather than trusting any
+  // caller blindly, matching setPixel's bounds-checking.
   function createProject(rawName: string, size: Grid): boolean {
     const trimmedName = rawName.trim()
     if (trimmedName.length === 0) return false
     if (validateGridSize(size) !== null) return false
 
-    name.value = trimmedName
-    grid.value = { ...size }
-    glyphSet.value = blankGlyphSet(size.height)
-    currentCharCode.value = characterSet[0] ?? CHARACTER_SET_MIN
-    undoStack.value = []
-    redoStack.value = []
-    hasProject.value = true
+    loadState(trimmedName, size, blankGlyphSet(size.height))
     return true
+  }
+
+  // Adopts a previously-saved Font Project (from autosave or an imported
+  // Project File). Unlike createProject, the caller (persistence layer) has
+  // already decoded and validated the shape, so this only needs to fill in
+  // a blank bitmap for any Character Set code point the saved data doesn't
+  // have — the Character Set is fixed, so it can't itself have grown or
+  // shrunk between saving and restoring.
+  function restoreProject(state: ProjectState): void {
+    const glyphs = new Map(
+      characterSet.map((code) => [code, state.glyphSet.get(code) ?? blankGlyph(state.grid.height)]),
+    )
+    loadState(state.name, state.grid, glyphs)
   }
 
   const glyph = computed(
@@ -138,6 +160,7 @@ export const useFontProjectStore = defineStore('fontProject', () => {
     name,
     hasProject,
     createProject,
+    restoreProject,
     grid,
     characterSet,
     glyphSet,
