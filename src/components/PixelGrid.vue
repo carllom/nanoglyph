@@ -145,16 +145,16 @@ function onGridMouseMove(event: MouseEvent) {
 <style scoped>
 .pixel-grid {
   display: inline-grid;
-  border: 1px solid var(--canvas-line, #333333);
+  border: 1px solid var(--canvas-line);
 }
 
 .pixel {
-  background-color: var(--pixel-off, #ffffff);
-  border: 1px solid var(--canvas-line, #333333);
+  background-color: var(--pixel-off);
+  border: 1px solid var(--canvas-line);
 }
 
 .pixel--on {
-  background-color: var(--pixel-on, #111111);
+  background-color: var(--pixel-on);
 }
 
 .pixel-grid--interactive {

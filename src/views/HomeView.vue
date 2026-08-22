@@ -65,10 +65,3 @@ async function onCreate(name: string, grid: Grid): Promise<void> {
     </template>
   </main>
 </template>
-
-<style scoped>
-.error {
-  color: #c0392b;
-  font-size: 0.9em;
-}
-</style>

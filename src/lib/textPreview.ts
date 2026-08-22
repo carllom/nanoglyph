@@ -10,7 +10,7 @@ export interface PreviewColors {
   off: string
 }
 
-const DEFAULT_COLORS: PreviewColors = { on: '#111111', off: '#ffffff' }
+export const DEFAULT_COLORS: PreviewColors = { on: '#111111', off: '#ffffff' }
 
 export interface PreviewCtx {
   fillStyle: string | CanvasGradient | CanvasPattern
