@@ -8,8 +8,10 @@
 
   "compilerOptions": {
     // Vitest runs in a different environment than the application code.
-    // Adjust lib and types accordingly.
-    "lib": [],
+    // Adjust lib and types accordingly. DOM lib types are still needed here
+    // because app components under test (e.g. those typing DOM event
+    // handlers as `MouseEvent`) are pulled in transitively via import.
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["node", "happy-dom"],
 
     // `vue-tsc --build` produces a .tsbuildinfo file for incremental type-checking.
