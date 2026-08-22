@@ -2,7 +2,7 @@
 
 A browser-based bitmap font editor. Design fixed-width, monochrome bitmap fonts (or single glyphs, for icons) and export them for use in microcontroller projects.
 
-Domain terms (Font Project, Glyph, Grid, etc.) are defined in [CONTEXT.md](./CONTEXT.md). The current spec-in-progress is tracked on the [wayfinder map](https://github.com/carllom/nanoglyph/issues/1).
+Domain terms (Font Project, Glyph, Grid, etc.) are defined in [CONTEXT.md](./CONTEXT.md). Mouse/keyboard interactions and shortcuts are documented in [USAGE.md](./USAGE.md). The current spec-in-progress is tracked on the [wayfinder map](https://github.com/carllom/nanoglyph/issues/1).
 
 ## Stack
 
