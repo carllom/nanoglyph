@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, it, expect } from 'vitest'
 import {
   SCHEMA_VERSION,
@@ -6,8 +9,16 @@ import {
   serializeProjectFile,
   parseProjectFile,
   projectFileName,
+  runMigrationChain,
+  type Migration,
   type ProjectState,
 } from '../projectFile'
+
+const fixturesDir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures')
+
+function readFixture(name: string): unknown {
+  return JSON.parse(readFileSync(join(fixturesDir, name), 'utf-8'))
+}
 
 const grid = { width: 8, height: 8 }
 
@@ -139,7 +150,7 @@ describe('decodeProjectFile', () => {
     expect(result.ok).toBe(false)
   })
 
-  it('rejects a glyph bitmap whose row count does not match the grid height', () => {
+  it('rejects a glyph bitmap whose row count does not match the grid height, distinctly from a missing glyph', () => {
     const encoded = encodeProjectFile(sampleState())
     const result = decodeProjectFile({
       ...encoded,
@@ -149,6 +160,7 @@ describe('decodeProjectFile', () => {
     expect(result.ok).toBe(false)
     if (result.ok) return
     expect(result.error).toMatch(/65/)
+    expect(result.error).toMatch(/row/i)
   })
 
   it('exposes the current schema version', () => {
@@ -203,5 +215,101 @@ describe('projectFileName', () => {
 
   it('falls back to a generic stem when the name has no safe characters', () => {
     expect(projectFileName('!!!')).toBe('font-project.nanoglyph.json')
+  })
+
+  it('keeps non-Latin letters instead of collapsing them to the fallback', () => {
+    expect(projectFileName('日本語フォント')).toBe('日本語フォント.nanoglyph.json')
+    expect(projectFileName('Café Font')).toBe('Café-Font.nanoglyph.json')
+  })
+})
+
+describe('runMigrationChain', () => {
+  // Synthetic multi-step migrations, independent of how many schemaVersions
+  // the app has actually shipped — this is what lets the chain-walking
+  // mechanism be tested even while SCHEMA_VERSION is still 1.
+  function synthesizeMigrations(): Record<number, Migration> {
+    return {
+      1: (raw) => ({ ...raw, schemaVersion: 2, addedInV2: true }),
+      2: (raw) => ({ ...raw, schemaVersion: 3, addedInV3: true }),
+    }
+  }
+
+  it('applies each migration in the chain, in order, up to the target version', () => {
+    const result = runMigrationChain({ schemaVersion: 1, name: 'x' }, 1, 3, synthesizeMigrations())
+
+    expect(result).toEqual({
+      ok: true,
+      value: { schemaVersion: 3, name: 'x', addedInV2: true, addedInV3: true },
+    })
+  })
+
+  it('stops partway through the chain when the target is an intermediate version', () => {
+    const result = runMigrationChain({ schemaVersion: 1, name: 'x' }, 1, 2, synthesizeMigrations())
+
+    expect(result).toEqual({ ok: true, value: { schemaVersion: 2, name: 'x', addedInV2: true } })
+  })
+
+  it('is a no-op when already at the target version', () => {
+    const result = runMigrationChain({ schemaVersion: 3, name: 'x' }, 3, 3, synthesizeMigrations())
+
+    expect(result).toEqual({ ok: true, value: { schemaVersion: 3, name: 'x' } })
+  })
+
+  it('fails with a clear error when a step is missing from the chain', () => {
+    const result = runMigrationChain({ schemaVersion: 1 }, 1, 2, {})
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error).toMatch(/no migration/i)
+  })
+})
+
+describe('decodeProjectFile: version handling', () => {
+  it('loads a hand-crafted schemaVersion 1 fixture correctly, through the migration chain', () => {
+    const fixture = readFixture('project-file-v1.json')
+
+    const result = decodeProjectFile(fixture)
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.value.name).toBe('Fixture Font')
+    expect(result.value.grid).toEqual({ width: 5, height: 7 })
+    expect(result.value.characterSet).toEqual([65, 66])
+    expect(result.value.glyphSet.get(65)).toEqual([4, 10, 17, 17, 31, 17, 17])
+    expect(result.value.glyphSet.get(66)).toEqual([30, 17, 17, 30, 17, 17, 30])
+  })
+
+  it('rejects a fixture from a newer app version with a clear, explicit error', () => {
+    const fixture = readFixture('project-file-future-version.json')
+
+    const result = decodeProjectFile(fixture)
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error).toMatch(/newer/i)
+    expect(result.error).toMatch(/schemaVersion 2/)
+  })
+
+  it('rejects a missing schemaVersion', () => {
+    const result = decodeProjectFile({ name: 'x', grid: { width: 8, height: 8 } })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error).toMatch(/schemaVersion/i)
+  })
+
+  it('rejects a non-integer or out-of-range schemaVersion', () => {
+    expect(decodeProjectFile({ schemaVersion: 'one' }).ok).toBe(false)
+    expect(decodeProjectFile({ schemaVersion: 1.5 }).ok).toBe(false)
+    expect(decodeProjectFile({ schemaVersion: 0 }).ok).toBe(false)
+    expect(decodeProjectFile({ schemaVersion: -1 }).ok).toBe(false)
+  })
+
+  it('echoes the actual bad value in the invalid-schemaVersion error, for diagnosability', () => {
+    const result = decodeProjectFile({ schemaVersion: 'one' })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error).toMatch(/one/)
   })
 })

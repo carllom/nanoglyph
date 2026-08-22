@@ -8,12 +8,7 @@ const fileInput = ref<HTMLInputElement>()
 const importError = ref<string | null>(null)
 
 function exportProject(): void {
-  downloadProjectFile({
-    name: fontProject.name,
-    grid: fontProject.grid,
-    characterSet: fontProject.characterSet,
-    glyphSet: fontProject.glyphSet,
-  })
+  downloadProjectFile(fontProject.projectState)
 }
 
 function promptImport(): void {
@@ -26,6 +21,8 @@ async function onFileSelected(event: Event): Promise<void> {
   input.value = ''
   if (!file) return
 
+  importError.value = null
+
   // Importing replaces the current Font Project outright (autosave then
   // immediately persists over the old one), so confirm before discarding
   // in-progress work the user hasn't exported themselves.
@@ -36,17 +33,12 @@ async function onFileSelected(event: Event): Promise<void> {
     return
   }
 
-  try {
-    const result = await readProjectFile(file)
-    if (!result.ok) {
-      importError.value = result.error
-      return
-    }
-    importError.value = null
-    fontProject.restoreProject(result.value)
-  } catch {
-    importError.value = 'Could not read the selected file.'
+  const result = await readProjectFile(file)
+  if (!result.ok) {
+    importError.value = result.error
+    return
   }
+  fontProject.restoreProject(result.value)
 }
 </script>
 

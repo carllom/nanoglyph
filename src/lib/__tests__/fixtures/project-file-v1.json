@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "name": "Fixture Font",
+  "characterSet": [65, 66],
+  "grid": { "width": 5, "height": 7 },
+  "glyphs": {
+    "65": [4, 10, 17, 17, 31, 17, 17],
+    "66": [30, 17, 17, 30, 17, 17, 30]
+  }
+}

@@ -31,7 +31,20 @@ test('exporting then importing a Project File reproduces the same Font Project',
   await download.saveAs(savedPath)
   const exportedText = await fs.readFile(savedPath, 'utf-8')
 
-  // Reload to a fresh, empty app state, then import the file back in.
+  // Reload to a fresh, empty app state, then import the file back in. The
+  // autosave this project triggered on the pixel edit above debounces for
+  // only 500ms, which the export round trip above may already have outrun —
+  // so the autosave has to be cleared explicitly rather than relying on the
+  // reload racing ahead of it.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.deleteDatabase('nanoglyph')
+        request.onsuccess = () => resolve()
+        request.onerror = () => reject(request.error as Error)
+        request.onblocked = () => resolve()
+      }),
+  )
   await page.reload()
   await expect(page.getByTestId('project-name-input')).toBeVisible()
 

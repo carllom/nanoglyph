@@ -3,7 +3,10 @@ import { validateGridSize } from '@/lib/gridSize'
 
 // schemaVersion increments on any breaking shape change; a sequential
 // migration chain (v1->v2->...) is applied on decode as later versions are
-// introduced. Only v1 exists so far, so decode below only accepts it.
+// introduced. Only v1 exists so far, so MIGRATIONS is empty — but decode
+// still runs every file through the chain-walking machinery below, so that
+// machinery is exercised now rather than debuted untested alongside the
+// first real migration.
 export const SCHEMA_VERSION = 1
 
 export interface ProjectFileV1 {
@@ -37,7 +40,51 @@ export function encodeProjectFile(state: ProjectState): ProjectFileV1 {
   }
 }
 
-export type DecodeResult = { ok: true; value: ProjectState } | { ok: false; error: string }
+// The shared shape for every "this can fail on untrusted input" result in
+// this module, so a caller checks `.ok` once and gets a typed `.value`.
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
+
+export type DecodeResult = Result<ProjectState>
+
+// Upgrades a decoded raw object at one schemaVersion to the shape of the
+// next: migrations[N] takes a v{N} record to v{N+1}, including setting the
+// schemaVersion field itself. Keyed by *source* version so runMigrationChain
+// can look up "what upgrades this" without a switch statement.
+export type Migration = (raw: Record<string, unknown>) => Record<string, unknown>
+
+// Empty today because v1 is both the oldest and current schema version —
+// the first entry (keyed 1) lands here when v2 is introduced.
+const MIGRATIONS: Record<number, Migration> = {}
+
+export type MigrationChainResult = Result<Record<string, unknown>>
+
+// Walks `raw` forward through `migrations`, one step at a time, from
+// `fromVersion` to `targetVersion`. A no-op (ok:true, unchanged value) when
+// already at the target. `migrations` defaults to the app's real MIGRATIONS
+// table but is overridable so this chain-walking logic can be unit tested
+// with synthetic multi-step migrations independent of how many schema
+// versions the app has actually shipped.
+export function runMigrationChain(
+  raw: Record<string, unknown>,
+  fromVersion: number,
+  targetVersion: number,
+  migrations: Record<number, Migration> = MIGRATIONS,
+): MigrationChainResult {
+  let version = fromVersion
+  let value = raw
+  while (version < targetVersion) {
+    const migrate = migrations[version]
+    if (!migrate) {
+      return {
+        ok: false,
+        error: `No migration available from schemaVersion ${version} to ${version + 1}.`,
+      }
+    }
+    value = migrate(value)
+    version += 1
+  }
+  return { ok: true, value }
+}
 
 function isGrid(value: unknown): value is Grid {
   return (
@@ -52,6 +99,13 @@ function isNumberArray(value: unknown): value is number[] {
   return Array.isArray(value) && value.every((n) => typeof n === 'number')
 }
 
+// A glyph bitmap is one row per Grid row — anything else can't represent
+// this Grid's Pixels, whether the row is missing entirely or just the wrong
+// length.
+function isValidGlyphBitmap(value: unknown, grid: Grid): value is number[] {
+  return isNumberArray(value) && value.length === grid.height
+}
+
 // Parses untrusted data (IndexedDB contents, an imported file) back into a
 // ProjectState. Returns a result rather than throwing, since a corrupt or
 // foreign JSON blob is an expected possibility for both callers, not a bug.
@@ -59,11 +113,27 @@ export function decodeProjectFile(data: unknown): DecodeResult {
   if (typeof data !== 'object' || data === null) {
     return { ok: false, error: 'Project File is not a valid object.' }
   }
-  const raw = data as Record<string, unknown>
-
-  if (raw.schemaVersion !== SCHEMA_VERSION) {
-    return { ok: false, error: `Unsupported schemaVersion: ${String(raw.schemaVersion)}.` }
+  const inputVersion = (data as Record<string, unknown>).schemaVersion
+  if (typeof inputVersion !== 'number' || !Number.isInteger(inputVersion) || inputVersion < 1) {
+    return {
+      ok: false,
+      error: `Project File has a missing or invalid schemaVersion: ${String(inputVersion)}.`,
+    }
   }
+  if (inputVersion > SCHEMA_VERSION) {
+    return {
+      ok: false,
+      error:
+        `Project File has schemaVersion ${inputVersion}, saved by a newer version of ` +
+        `NanoGlyph than this one (which supports up to schemaVersion ${SCHEMA_VERSION}). ` +
+        `Update the app to open it.`,
+    }
+  }
+
+  const migrated = runMigrationChain(data as Record<string, unknown>, inputVersion, SCHEMA_VERSION)
+  if (!migrated.ok) return migrated
+  const raw = migrated.value
+
   if (typeof raw.name !== 'string') {
     return { ok: false, error: 'Project File is missing a valid name.' }
   }
@@ -85,8 +155,11 @@ export function decodeProjectFile(data: unknown): DecodeResult {
   const glyphSet = new Map<number, number[]>()
   for (const code of raw.characterSet) {
     const bitmap = glyphsRaw[String(code)]
-    if (!isNumberArray(bitmap) || bitmap.length !== raw.grid.height) {
-      return { ok: false, error: `Project File is missing a valid glyph for code point ${code}.` }
+    if (!isValidGlyphBitmap(bitmap, raw.grid)) {
+      return {
+        ok: false,
+        error: `Project File is missing a valid glyph (one row per Grid row) for code point ${code}.`,
+      }
     }
     glyphSet.set(code, [...bitmap])
   }
@@ -122,13 +195,15 @@ export function parseProjectFile(text: string): DecodeResult {
 }
 
 // Derives an export filename from the Font Project's name, e.g. "My Font"
-// -> "My-Font.nanoglyph.json". Falls back to a generic stem when the name
-// has no filename-safe characters at all (still normally unreachable, since
-// createProject already rejects a blank name).
+// -> "My-Font.nanoglyph.json". Keeps any letter/digit in any script (so
+// non-Latin project names stay distinguishable, not all collapsed to the
+// same fallback) and only replaces filesystem-unsafe characters. Falls back
+// to a generic stem when the name has no such characters at all (still
+// normally unreachable, since createProject already rejects a blank name).
 export function projectFileName(name: string): string {
   const stem = name
     .trim()
-    .replace(/[^a-z0-9]+/gi, '-')
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
     .replace(/^-+|-+$/g, '')
   return `${stem.length > 0 ? stem : 'font-project'}.nanoglyph.json`
 }

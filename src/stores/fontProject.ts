@@ -88,6 +88,16 @@ export const useFontProjectStore = defineStore('fontProject', () => {
     () => glyphSet.value.get(currentCharCode.value) ?? blankGlyph(grid.value.height),
   )
 
+  // The current Font Project as a ProjectState, for anything that needs to
+  // encode it (autosave, explicit export) — one definition of "what does the
+  // store's state look like as a ProjectState" shared by both.
+  const projectState = computed<ProjectState>(() => ({
+    name: name.value,
+    grid: grid.value,
+    characterSet,
+    glyphSet: glyphSet.value,
+  }))
+
   function isPixelSet(row: number, col: number): boolean {
     return isBitSet(glyph.value, grid.value, row, col)
   }
@@ -166,6 +176,7 @@ export const useFontProjectStore = defineStore('fontProject', () => {
     glyphSet,
     currentCharCode,
     glyph,
+    projectState,
     isPixelSet,
     setPixel,
     paintPixel,

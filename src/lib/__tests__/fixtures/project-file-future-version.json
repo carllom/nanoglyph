@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 2,
+  "name": "Future Font",
+  "characterSet": [65],
+  "grid": { "width": 5, "height": 7 },
+  "glyphs": {
+    "65": [4, 10, 17, 17, 31, 17, 17]
+  }
+}
