@@ -113,6 +113,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
       interactive
       @paint="fontProject.paintPixel"
       @erase="fontProject.erasePixel"
+      @stroke-start="fontProject.beginStroke"
+      @stroke-end="fontProject.endStroke"
     />
   </div>
 </template>

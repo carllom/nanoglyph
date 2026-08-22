@@ -274,6 +274,197 @@ describe('fontProject store', () => {
     })
   })
 
+  describe('Stroke grouping', () => {
+    it('groups every edit between beginStroke and endStroke into one undo step', () => {
+      const store = useFontProjectStore()
+
+      store.beginStroke()
+      store.paintPixel(0, 0)
+      store.paintPixel(0, 1)
+      store.paintPixel(1, 0)
+      store.endStroke()
+
+      store.undo()
+      expect(store.glyph).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
+      expect(store.canUndo).toBe(false)
+    })
+
+    it('redo re-applies a whole Stroke in one step', () => {
+      const store = useFontProjectStore()
+
+      store.beginStroke()
+      store.paintPixel(0, 0)
+      store.paintPixel(0, 1)
+      store.paintPixel(1, 0)
+      store.endStroke()
+
+      store.undo()
+      store.redo()
+
+      expect(store.glyph).toEqual([0b11000000, 0b10000000, 0, 0, 0, 0, 0, 0])
+      expect(store.canRedo).toBe(false)
+    })
+
+    it('two back-to-back Strokes undo independently, most recent first', () => {
+      const store = useFontProjectStore()
+
+      store.beginStroke()
+      store.paintPixel(0, 0)
+      store.endStroke()
+
+      store.beginStroke()
+      store.paintPixel(1, 0)
+      store.paintPixel(1, 1)
+      store.endStroke()
+
+      store.undo()
+      expect(store.glyph).toEqual([0b10000000, 0, 0, 0, 0, 0, 0, 0])
+
+      store.undo()
+      expect(store.glyph).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
+      expect(store.canUndo).toBe(false)
+    })
+
+    it('undoing a Stroke that touches the same row twice restores the true pre-Stroke value', () => {
+      const store = useFontProjectStore()
+
+      store.beginStroke()
+      store.paintPixel(0, 0) // row 0: 0 -> 0b10000000
+      store.paintPixel(0, 1) // row 0: 0b10000000 -> 0b11000000
+      store.endStroke()
+
+      store.undo()
+      expect(store.glyph[0]).toBe(0)
+    })
+
+    it('redoing a Stroke that touches the same row twice re-applies the final value', () => {
+      const store = useFontProjectStore()
+
+      store.beginStroke()
+      store.paintPixel(0, 0)
+      store.paintPixel(0, 1)
+      store.endStroke()
+
+      store.undo()
+      store.redo()
+      expect(store.glyph[0]).toBe(0b11000000)
+    })
+
+    it('only real edits are grouped: a no-op edit inside a Stroke does not add an extra undo step', () => {
+      const store = useFontProjectStore()
+
+      store.beginStroke()
+      store.paintPixel(0, 0)
+      store.paintPixel(0, 0) // already on: no-op
+      store.endStroke()
+
+      store.undo()
+      expect(store.isPixelSet(0, 0)).toBe(false)
+      expect(store.canUndo).toBe(false)
+    })
+
+    it('an empty Stroke (no real edits) leaves canUndo unchanged', () => {
+      const store = useFontProjectStore()
+
+      store.beginStroke()
+      store.endStroke()
+      expect(store.canUndo).toBe(false)
+
+      // a Stroke containing only no-op edits behaves the same way
+      store.beginStroke()
+      store.paintPixel(0, 0) // real edit
+      store.paintPixel(0, 0) // no-op: already on
+      store.endStroke()
+      expect(store.canUndo).toBe(true)
+
+      store.undo()
+      expect(store.canUndo).toBe(false)
+
+      // a Stroke of pure no-ops (nothing to undo) leaves the stack untouched
+      store.beginStroke()
+      store.erasePixel(0, 0) // already off: no-op
+      store.endStroke()
+      expect(store.canUndo).toBe(false)
+    })
+
+    it('undo() and redo() are no-ops while a Stroke is still in progress', () => {
+      const store = useFontProjectStore()
+
+      store.beginStroke()
+      store.paintPixel(0, 0)
+
+      store.undo()
+      expect(store.isPixelSet(0, 0)).toBe(true)
+
+      store.endStroke()
+      store.undo()
+      store.redo()
+
+      store.beginStroke()
+      store.paintPixel(1, 1)
+      store.redo() // no-op: mid-Stroke
+      expect(store.isPixelSet(1, 1)).toBe(true)
+      store.endStroke()
+    })
+
+    it('endStroke with nothing active is a safe no-op', () => {
+      const store = useFontProjectStore()
+
+      expect(() => store.endStroke()).not.toThrow()
+
+      store.paintPixel(0, 0)
+      store.undo()
+      expect(store.isPixelSet(0, 0)).toBe(false)
+    })
+
+    it('re-calling beginStroke without an intervening endStroke closes the prior group', () => {
+      const store = useFontProjectStore()
+
+      store.beginStroke()
+      store.paintPixel(0, 0)
+      store.beginStroke() // starts a fresh group; the first edit is already committed
+      store.paintPixel(0, 1)
+      store.endStroke()
+
+      store.undo()
+      expect(store.glyph[0]).toBe(0b10000000)
+
+      store.undo()
+      expect(store.glyph[0]).toBe(0)
+      expect(store.canUndo).toBe(false)
+    })
+
+    it('a Stroke spanning two glyphs undoes both bitmaps correctly in one step', () => {
+      const store = useFontProjectStore()
+
+      store.selectGlyph(65) // 'A'
+      store.beginStroke()
+      store.paintPixel(0, 0)
+      store.selectGlyph(66) // 'B' — e.g. a keyboard glyph-switch mid-drag
+      store.paintPixel(0, 0)
+      store.endStroke()
+
+      store.undo()
+      expect(store.glyphSet.get(65)![0]).toBe(0)
+      expect(store.glyphSet.get(66)![0]).toBe(0)
+      expect(store.canUndo).toBe(false)
+    })
+
+    it('starting a new project mid-Stroke resets the active Stroke so the next edit starts fresh', () => {
+      const store = useFontProjectStore()
+
+      store.beginStroke()
+      store.paintPixel(0, 0)
+
+      store.createProject('Fresh Start', { width: 8, height: 8 })
+      store.paintPixel(0, 0)
+
+      store.undo()
+      expect(store.isPixelSet(0, 0)).toBe(false)
+      expect(store.canUndo).toBe(false)
+    })
+  })
+
   describe('createProject', () => {
     it('has no project until createProject succeeds', () => {
       const store = useFontProjectStore()

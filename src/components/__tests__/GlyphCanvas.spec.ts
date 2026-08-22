@@ -1,8 +1,34 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import GlyphCanvas from '../GlyphCanvas.vue'
 import { useFontProjectStore } from '@/stores/fontProject'
+
+// Matches GlyphCanvas's <PixelGrid> usage: the 8x8 GRID_8X8 default grid at
+// PixelGrid's own 32px default pixelSize.
+const pixelSize = 32
+
+function clientPointFor(row: number, col: number) {
+  return { clientX: col * pixelSize + pixelSize / 2, clientY: row * pixelSize + pixelSize / 2 }
+}
+
+// happy-dom doesn't compute real layout, so stub the geometry PixelGrid
+// reads to translate pointer position into grid coordinates -- same
+// approach as PixelGrid.spec.ts, applied to the mounted grid element here.
+function stubGridGeometry(wrapper: VueWrapper) {
+  const el = wrapper.get('.pixel-grid').element
+  el.getBoundingClientRect = vi.fn(() => ({
+    left: 0,
+    top: 0,
+    right: 8 * pixelSize,
+    bottom: 8 * pixelSize,
+    width: 8 * pixelSize,
+    height: 8 * pixelSize,
+    x: 0,
+    y: 0,
+    toJSON: () => {},
+  })) as typeof el.getBoundingClientRect
+}
 
 describe('GlyphCanvas navigation', () => {
   let wrapper: VueWrapper
@@ -155,7 +181,9 @@ describe('GlyphCanvas undo/redo', () => {
     const fileInput = document.createElement('input')
     fileInput.type = 'file'
     document.body.appendChild(fileInput)
-    fileInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }))
+    fileInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }),
+    )
 
     expect(store.isPixelSet(0, 0)).toBe(false)
     document.body.removeChild(fileInput)
@@ -173,5 +201,96 @@ describe('GlyphCanvas undo/redo', () => {
     ).not.toThrow()
     expect(store.canUndo).toBe(false)
     expect(store.canRedo).toBe(false)
+  })
+})
+
+describe('GlyphCanvas stroke-grouped undo/redo', () => {
+  let wrapper: VueWrapper
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+  })
+
+  it('undoes an entire multi-cell drag in a single Undo click', async () => {
+    wrapper = mount(GlyphCanvas)
+    const store = useFontProjectStore()
+    stubGridGeometry(wrapper)
+
+    await wrapper
+      .get('.pixel-grid')
+      .trigger('mousedown', { button: 0, buttons: 1, ...clientPointFor(0, 0) })
+    await wrapper.get('.pixel-grid').trigger('mousemove', { buttons: 1, ...clientPointFor(0, 1) })
+    await wrapper.get('.pixel-grid').trigger('mousemove', { buttons: 1, ...clientPointFor(0, 2) })
+    await wrapper.get('.pixel-grid').trigger('mouseup')
+
+    expect(store.isPixelSet(0, 0)).toBe(true)
+    expect(store.isPixelSet(0, 1)).toBe(true)
+    expect(store.isPixelSet(0, 2)).toBe(true)
+
+    await wrapper.get('[data-testid="undo-button"]').trigger('click')
+
+    expect(store.isPixelSet(0, 0)).toBe(false)
+    expect(store.isPixelSet(0, 1)).toBe(false)
+    expect(store.isPixelSet(0, 2)).toBe(false)
+    expect(store.canUndo).toBe(false)
+  })
+
+  it('redoes an entire dragged stroke in a single Redo click', async () => {
+    wrapper = mount(GlyphCanvas)
+    const store = useFontProjectStore()
+    stubGridGeometry(wrapper)
+
+    await wrapper
+      .get('.pixel-grid')
+      .trigger('mousedown', { button: 0, buttons: 1, ...clientPointFor(0, 0) })
+    await wrapper.get('.pixel-grid').trigger('mousemove', { buttons: 1, ...clientPointFor(0, 1) })
+    await wrapper.get('.pixel-grid').trigger('mouseup')
+    await wrapper.get('[data-testid="undo-button"]').trigger('click')
+
+    await wrapper.get('[data-testid="redo-button"]').trigger('click')
+
+    expect(store.isPixelSet(0, 0)).toBe(true)
+    expect(store.isPixelSet(0, 1)).toBe(true)
+    expect(store.canRedo).toBe(false)
+  })
+
+  it('still undoes a plain single click (no movement) in one step', async () => {
+    wrapper = mount(GlyphCanvas)
+    const store = useFontProjectStore()
+    stubGridGeometry(wrapper)
+
+    await wrapper
+      .get('.pixel-grid')
+      .trigger('mousedown', { button: 0, buttons: 1, ...clientPointFor(0, 0) })
+    await wrapper.get('.pixel-grid').trigger('mouseup')
+
+    expect(store.isPixelSet(0, 0)).toBe(true)
+
+    await wrapper.get('[data-testid="undo-button"]').trigger('click')
+
+    expect(store.isPixelSet(0, 0)).toBe(false)
+    expect(store.canUndo).toBe(false)
+  })
+
+  it('undoes a dragged stroke in one step via the Ctrl+Z shortcut', async () => {
+    wrapper = mount(GlyphCanvas)
+    const store = useFontProjectStore()
+    stubGridGeometry(wrapper)
+
+    await wrapper
+      .get('.pixel-grid')
+      .trigger('mousedown', { button: 0, buttons: 1, ...clientPointFor(0, 0) })
+    await wrapper.get('.pixel-grid').trigger('mousemove', { buttons: 1, ...clientPointFor(0, 1) })
+    await wrapper.get('.pixel-grid').trigger('mouseup')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true }))
+
+    expect(store.isPixelSet(0, 0)).toBe(false)
+    expect(store.isPixelSet(0, 1)).toBe(false)
+    expect(store.canUndo).toBe(false)
   })
 })
