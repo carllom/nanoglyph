@@ -15,11 +15,13 @@ Painting a Glyph's Pixels is a mouse-only interaction — the Canvas is not keyb
 
 ## Keyboard shortcuts
 
-| Shortcut      | Action                          |
-| ------------- | -------------------------------- |
-| `←` / `→`     | Select the previous / next Glyph |
+| Shortcut                                                 | Action                           |
+| -------------------------------------------------------- | -------------------------------- |
+| `←` / `→`                                                | Select the previous / next Glyph |
+| `Ctrl+Z` (`Cmd+Z` on macOS)                              | Undo the last Pixel edit         |
+| `Ctrl+Shift+Z`/`Ctrl+Y` (`Cmd+Shift+Z`/`Cmd+Y` on macOS) | Redo                             |
 
-`←`/`→` are active anywhere in the Editor while it's open — including while a text field (e.g. the Preview text input) has focus, so typing text there and using the arrow keys to move the cursor will also step through Glyphs. Click into the field first if you need the cursor to move instead.
+These are active anywhere in the Editor while it's open, but never while a text field (e.g. the Preview text input) has focus — the arrow keys move the text cursor there instead, and Ctrl+Z/Ctrl+Y fall through to the browser's native text-undo, exactly as you'd expect. Undo/Redo are also available as buttons next to the Glyph navigation, disabled (and out of keyboard focus) whenever there's nothing to undo/redo.
 
 ## Everything else: keyboard-accessible, no dedicated shortcuts
 
@@ -30,7 +32,3 @@ Every other control — forms, buttons, the project list, the Glyph Set sidebar,
 - **Editor header**: back to the project list, export/import a Project File.
 - **Glyph Set sidebar**: one button per character in the Character Set — select any Glyph to edit.
 - **Preview panel**: edit the preview text and glyph spacing.
-
-## Not yet available
-
-Undo/redo exists in the underlying editing model (every Pixel edit is recorded) but isn't yet wired to any button or shortcut in the UI — there's currently no way to undo a Pixel edit from the interface.
