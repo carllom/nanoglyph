@@ -22,6 +22,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   paint: [row: number, col: number]
   erase: [row: number, col: number]
+  strokeStart: []
+  strokeEnd: []
 }>()
 
 const cells = computed(() => {
@@ -81,9 +83,15 @@ function applyLine(
   }
 }
 
+// Only emits strokeEnd when a drag was actually in progress, so this stays
+// safe as the single choke point for every release path (mouseup,
+// mouseleave, and the button-released-outside-the-grid check in
+// onGridMouseMove below) without ever emitting a spurious empty Stroke.
 function stopDrag() {
+  if (dragButton.value === null) return
   dragButton.value = null
   lastCell.value = null
+  emit('strokeEnd')
 }
 
 function onGridMouseDown(event: MouseEvent) {
@@ -93,6 +101,7 @@ function onGridMouseDown(event: MouseEvent) {
   if (!cell) return
   dragButton.value = event.button as 0 | 2
   lastCell.value = cell
+  emit('strokeStart')
   apply(cell.row, cell.col, dragButton.value)
 }
 

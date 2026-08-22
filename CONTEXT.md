@@ -21,6 +21,9 @@ A single monochrome cell within a Glyph's Grid: either set (ink) or unset (backg
 ## Canvas
 The editing surface for the Glyph currently being worked on: where paint/erase and undo/redo act. A UI concept, not persisted data in its own right.
 
+## Stroke
+One mouse-down-to-mouse-up (or single-click) paint/erase gesture on the Canvas: the atomic unit of undo/redo, however many Pixels it touches.
+
 ## Preview
 The surface that composes multiple Glyphs into rendered sample text, reflecting edits live, so spacing/composition can be judged during editing.
 

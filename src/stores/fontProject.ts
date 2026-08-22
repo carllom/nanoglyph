@@ -10,16 +10,22 @@ export type { Grid }
 // MVP scope: one fixed-size Grid shared by every Glyph.
 export const GRID_8X8: Grid = { width: 8, height: 8 }
 
-// One pixel-mutation undo step: a single Glyph row before/after a setPixel
-// call that actually changed it. Global (not per-Glyph) undo/redo is just a
-// stack of these spanning the whole Font Project — selecting a different
-// Glyph to edit is navigation, not an undoable step, so it never pushes one.
+// One pixel-mutation edit: a single Glyph row before/after a setPixel call
+// that actually changed it.
 interface HistoryEntry {
   code: number
   row: number
   before: number
   after: number
 }
+
+// One undo/redo step: every HistoryEntry made during a single Stroke (a
+// mouse-down-to-mouse-up paint/erase gesture — see beginStroke/endStroke —
+// or, for any edit made outside of one, that edit by itself). Global (not
+// per-Glyph) undo/redo is just a stack of these spanning the whole Font
+// Project — selecting a different Glyph to edit is navigation, not an
+// undoable step, so it never pushes one.
+type Stroke = HistoryEntry[]
 
 // Character Set: the fixed range of code points (CONTEXT.md, fixed at
 // project creation), each with its own independent Glyph bitmap in the
@@ -43,10 +49,16 @@ export const useFontProjectStore = defineStore('fontProject', () => {
   const glyphSet = ref<Map<number, number[]>>(blankGlyphSet(GRID_8X8.height))
   const currentCharCode = ref<number>(characterSet[0] ?? CHARACTER_SET_MIN)
 
-  const undoStack = ref<HistoryEntry[]>([])
-  const redoStack = ref<HistoryEntry[]>([])
+  const undoStack = ref<Stroke[]>([])
+  const redoStack = ref<Stroke[]>([])
   const canUndo = computed(() => undoStack.value.length > 0)
   const canRedo = computed(() => redoStack.value.length > 0)
+  // The Stroke currently being built by beginStroke/setPixel/endStroke, or
+  // null when no Stroke is open (every setPixel call is then its own
+  // one-entry Stroke). Plain `let`, not a ref: nothing reactive needs to
+  // observe "is a Stroke open" — canUndo/canRedo already cover what the UI
+  // needs.
+  let activeStroke: Stroke | null = null
 
   // Shared by createProject/restoreProject so "start editing this Font
   // Project" is one code path regardless of whether its Glyph Set is fresh
@@ -60,6 +72,7 @@ export const useFontProjectStore = defineStore('fontProject', () => {
     currentCharCode.value = characterSet[0] ?? CHARACTER_SET_MIN
     undoStack.value = []
     redoStack.value = []
+    activeStroke = null
     hasProject.value = true
   }
 
@@ -118,32 +131,74 @@ export const useFontProjectStore = defineStore('fontProject', () => {
     const after = on ? before | bit : before & ~bit
     if (after === before) return
     bitmap[row] = after
-    undoStack.value.push({ code: currentCharCode.value, row, before, after })
+    const entry: HistoryEntry = { code: currentCharCode.value, row, before, after }
+    if (activeStroke) {
+      // Pushed lazily, on the Stroke's first real entry, so a Stroke that
+      // never produces a real edit (e.g. a click-drag entirely over
+      // already-painted pixels) never leaves a phantom empty group on the
+      // stack — which would otherwise make canUndo true with nothing
+      // meaningful to undo.
+      if (activeStroke.length === 0) undoStack.value.push(activeStroke)
+      activeStroke.push(entry)
+    } else {
+      undoStack.value.push([entry])
+    }
     redoStack.value = []
   }
 
-  // Shared by undo/redo so the two can't drift into asymmetric behavior:
-  // pop an entry off `from`, apply either its before or after value, switch
-  // to the Glyph it belongs to, then move it onto `to` for the reverse step.
+  // Shared by undo/redo so the two can't drift into asymmetric behavior: pop
+  // the top Stroke off `from`, apply every entry's value to move the Glyph
+  // Set to that point in history, then move the whole Stroke onto `to` for
+  // the reverse step. A Stroke's entries are walked in `direction` order:
+  // undo (-1) walks backward, so on a row a single Stroke edited more than
+  // once, the *earliest* edit's `before` wins, restoring the true
+  // pre-Stroke value; redo (1) walks forward, so the *latest* edit's
+  // `after` wins, matching how the Stroke was actually painted — getting
+  // this backward only breaks a Stroke that touches the same row twice, so
+  // it's easy to miss without this note. No-ops while a Stroke is in
+  // progress (activeStroke !== null): normal UI usage can't reach undo/redo
+  // mid-drag, but a stray call must not be allowed to split an in-progress
+  // gesture in two.
   function stepHistory(
-    from: HistoryEntry[],
-    to: HistoryEntry[],
+    from: Stroke[],
+    to: Stroke[],
+    direction: 1 | -1,
     valueOf: (entry: HistoryEntry) => number,
   ): void {
-    const entry = from.pop()
-    if (!entry) return
-    const bitmap = glyphSet.value.get(entry.code)
-    if (bitmap) bitmap[entry.row] = valueOf(entry)
-    currentCharCode.value = entry.code
-    to.push(entry)
+    if (activeStroke !== null) return
+    const stroke = from.pop()
+    if (!stroke) return
+    const ordered = direction === 1 ? stroke : [...stroke].reverse()
+    for (const entry of ordered) {
+      const bitmap = glyphSet.value.get(entry.code)
+      if (bitmap) bitmap[entry.row] = valueOf(entry)
+      currentCharCode.value = entry.code
+    }
+    to.push(stroke)
   }
 
   function undo(): void {
-    stepHistory(undoStack.value, redoStack.value, (entry) => entry.before)
+    stepHistory(undoStack.value, redoStack.value, -1, (entry) => entry.before)
   }
 
   function redo(): void {
-    stepHistory(redoStack.value, undoStack.value, (entry) => entry.after)
+    stepHistory(redoStack.value, undoStack.value, 1, (entry) => entry.after)
+  }
+
+  // Opens a Stroke: subsequent setPixel edits (until endStroke) are grouped
+  // into one undo/redo step instead of one each. Calling it again before
+  // endStroke simply starts a fresh group — any entries already pushed
+  // under the previous one are unaffected, already sitting on undoStack as
+  // a complete group.
+  function beginStroke(): void {
+    activeStroke = []
+  }
+
+  // Closes the currently-open Stroke, if any, so the next setPixel call (if
+  // any) starts a new undo/redo step of its own rather than joining this
+  // one. Safe to call with no Stroke open.
+  function endStroke(): void {
+    activeStroke = null
   }
 
   function paintPixel(row: number, col: number): void {
@@ -196,5 +251,7 @@ export const useFontProjectStore = defineStore('fontProject', () => {
     canRedo,
     undo,
     redo,
+    beginStroke,
+    endStroke,
   }
 })

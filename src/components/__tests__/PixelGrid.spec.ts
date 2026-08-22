@@ -49,6 +49,60 @@ describe('PixelGrid', () => {
     expect(wrapper.emitted('erase')).toBeUndefined()
   })
 
+  it('emits strokeStart on mousedown, before the first paint', async () => {
+    const wrapper = mountGrid()
+
+    await wrapper.trigger('mousedown', { button: 0, buttons: 1, ...clientPointFor(1, 2) })
+
+    expect(wrapper.emitted('strokeStart')).toHaveLength(1)
+  })
+
+  it('emits strokeStart exactly once for a multi-cell drag, not once per cell', async () => {
+    const wrapper = mountGrid()
+
+    await wrapper.trigger('mousedown', { button: 0, buttons: 1, ...clientPointFor(0, 0) })
+    await wrapper.trigger('mousemove', { buttons: 1, ...clientPointFor(0, 1) })
+    await wrapper.trigger('mousemove', { buttons: 1, ...clientPointFor(0, 2) })
+
+    expect(wrapper.emitted('strokeStart')).toHaveLength(1)
+  })
+
+  it('emits strokeEnd on mouseup after a drag', async () => {
+    const wrapper = mountGrid()
+
+    await wrapper.trigger('mousedown', { button: 0, buttons: 1, ...clientPointFor(0, 0) })
+    await wrapper.trigger('mouseup')
+
+    expect(wrapper.emitted('strokeEnd')).toHaveLength(1)
+  })
+
+  it('emits strokeEnd on mouseleave mid-drag, with no prior mouseup', async () => {
+    const wrapper = mountGrid()
+
+    await wrapper.trigger('mousedown', { button: 0, buttons: 1, ...clientPointFor(0, 0) })
+    await wrapper.trigger('mouseleave')
+
+    expect(wrapper.emitted('strokeEnd')).toHaveLength(1)
+  })
+
+  it('emits neither paint nor strokeEnd on mouseup with no prior mousedown', async () => {
+    const wrapper = mountGrid()
+
+    await wrapper.trigger('mouseup')
+
+    expect(wrapper.emitted('paint')).toBeUndefined()
+    expect(wrapper.emitted('strokeEnd')).toBeUndefined()
+  })
+
+  it('emits neither paint nor strokeEnd on mouseleave with no prior mousedown', async () => {
+    const wrapper = mountGrid()
+
+    await wrapper.trigger('mouseleave')
+
+    expect(wrapper.emitted('paint')).toBeUndefined()
+    expect(wrapper.emitted('strokeEnd')).toBeUndefined()
+  })
+
   it('emits erase on right-click', async () => {
     const wrapper = mountGrid()
 
@@ -83,6 +137,7 @@ describe('PixelGrid', () => {
     await wrapper.trigger('mousemove', { buttons: 0, ...clientPointFor(0, 2) })
 
     expect(wrapper.emitted('paint')).toEqual([[0, 0]])
+    expect(wrapper.emitted('strokeEnd')).toHaveLength(1)
   })
 
   it('does nothing when not interactive', async () => {
@@ -104,5 +159,6 @@ describe('PixelGrid', () => {
     await wrapper.trigger('mousedown', { button: 0, buttons: 1, ...clientPointFor(0, 0) })
 
     expect(wrapper.emitted('paint')).toBeUndefined()
+    expect(wrapper.emitted('strokeStart')).toBeUndefined()
   })
 })
