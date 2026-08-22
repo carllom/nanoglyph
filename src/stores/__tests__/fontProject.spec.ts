@@ -147,4 +147,130 @@ describe('fontProject store', () => {
       expect(store.currentCharCode).toBe(32)
     })
   })
+
+  describe('undo/redo', () => {
+    it('starts with nothing to undo or redo', () => {
+      const store = useFontProjectStore()
+
+      expect(store.canUndo).toBe(false)
+      expect(store.canRedo).toBe(false)
+    })
+
+    it('undo reverses the last edit and redo re-applies it', () => {
+      const store = useFontProjectStore()
+
+      store.paintPixel(0, 0)
+      expect(store.isPixelSet(0, 0)).toBe(true)
+      expect(store.canUndo).toBe(true)
+
+      store.undo()
+      expect(store.isPixelSet(0, 0)).toBe(false)
+      expect(store.canUndo).toBe(false)
+      expect(store.canRedo).toBe(true)
+
+      store.redo()
+      expect(store.isPixelSet(0, 0)).toBe(true)
+      expect(store.canRedo).toBe(false)
+    })
+
+    it('undo() and redo() are safe no-ops when there is nothing to undo/redo', () => {
+      const store = useFontProjectStore()
+
+      expect(() => store.undo()).not.toThrow()
+      expect(() => store.redo()).not.toThrow()
+      expect(store.glyph).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
+    })
+
+    it('steps back through multiple edits on one glyph in reverse order', () => {
+      const store = useFontProjectStore()
+
+      store.paintPixel(0, 0)
+      store.paintPixel(0, 1)
+      store.paintPixel(1, 0)
+
+      store.undo()
+      expect(store.glyph).toEqual([0b11000000, 0, 0, 0, 0, 0, 0, 0])
+
+      store.undo()
+      expect(store.glyph).toEqual([0b10000000, 0, 0, 0, 0, 0, 0, 0])
+
+      store.undo()
+      expect(store.glyph).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
+
+      expect(store.canUndo).toBe(false)
+    })
+
+    it('an idempotent edit (no actual state change) does not create an undo step', () => {
+      const store = useFontProjectStore()
+
+      store.paintPixel(0, 0)
+      store.paintPixel(0, 0) // already on: no-op, per setPixel's existing idempotence
+      expect(store.canUndo).toBe(true)
+
+      store.undo()
+      expect(store.isPixelSet(0, 0)).toBe(false)
+      expect(store.canUndo).toBe(false) // only one real edit happened
+    })
+
+    it('a new edit after undo clears the redo history', () => {
+      const store = useFontProjectStore()
+
+      store.paintPixel(0, 0)
+      store.undo()
+      expect(store.canRedo).toBe(true)
+
+      store.paintPixel(1, 1)
+      expect(store.canRedo).toBe(false)
+      store.redo() // no-op: redo history was discarded
+      expect(store.isPixelSet(0, 0)).toBe(false)
+      expect(store.isPixelSet(1, 1)).toBe(true)
+    })
+
+    it('history is scoped to the whole Font Project: switching glyphs does not reset it', () => {
+      const store = useFontProjectStore()
+
+      store.selectGlyph(65) // 'A'
+      store.paintPixel(0, 0)
+
+      store.selectGlyph(66) // 'B' — mere navigation, not an undoable step
+      expect(store.canUndo).toBe(true)
+
+      store.undo()
+      // undoing across a glyph switch should still find A's edit
+      expect(store.currentCharCode).toBe(65)
+      expect(store.isPixelSet(0, 0)).toBe(false)
+    })
+
+    it('undoing/redoing across glyphs steps back and forward in the correct order, switching the current glyph to match', () => {
+      const store = useFontProjectStore()
+
+      store.selectGlyph(65) // 'A'
+      store.paintPixel(0, 0) // A: edit 1
+
+      store.selectGlyph(66) // 'B'
+      store.paintPixel(0, 0) // B: edit 2
+
+      // undo steps back through B's edit, then A's edit, in that order
+      store.undo()
+      expect(store.currentCharCode).toBe(66)
+      expect(store.glyphSet.get(66)).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
+
+      store.undo()
+      expect(store.currentCharCode).toBe(65)
+      expect(store.glyphSet.get(65)).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
+
+      expect(store.canUndo).toBe(false)
+
+      // redo replays them forward, in the same order they were made
+      store.redo()
+      expect(store.currentCharCode).toBe(65)
+      expect(store.glyphSet.get(65)![0]).toBe(0b10000000)
+
+      store.redo()
+      expect(store.currentCharCode).toBe(66)
+      expect(store.glyphSet.get(66)![0]).toBe(0b10000000)
+
+      expect(store.canRedo).toBe(false)
+    })
+  })
 })

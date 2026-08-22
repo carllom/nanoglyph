@@ -5,9 +5,19 @@ import { CHARACTER_SET_MIN, characterSetCodes } from '@/lib/characterSet'
 
 export type { Grid }
 
-// MVP scope: one fixed-size Grid shared by every Glyph. Multi-glyph Glyph
-// Sets and undo/redo land in later tickets.
+// MVP scope: one fixed-size Grid shared by every Glyph.
 export const GRID_8X8: Grid = { width: 8, height: 8 }
+
+// One pixel-mutation undo step: a single Glyph row before/after a setPixel
+// call that actually changed it. Global (not per-Glyph) undo/redo is just a
+// stack of these spanning the whole Font Project — selecting a different
+// Glyph to edit is navigation, not an undoable step, so it never pushes one.
+interface HistoryEntry {
+  code: number
+  row: number
+  before: number
+  after: number
+}
 
 export const useFontProjectStore = defineStore('fontProject', () => {
   const grid = ref<Grid>({ ...GRID_8X8 })
@@ -19,6 +29,11 @@ export const useFontProjectStore = defineStore('fontProject', () => {
     new Map(characterSet.map((code) => [code, blankGlyph(GRID_8X8.height)])),
   )
   const currentCharCode = ref<number>(characterSet[0] ?? CHARACTER_SET_MIN)
+
+  const undoStack = ref<HistoryEntry[]>([])
+  const redoStack = ref<HistoryEntry[]>([])
+  const canUndo = computed(() => undoStack.value.length > 0)
+  const canRedo = computed(() => redoStack.value.length > 0)
 
   const glyph = computed(
     () => glyphSet.value.get(currentCharCode.value) ?? blankGlyph(grid.value.height),
@@ -33,7 +48,36 @@ export const useFontProjectStore = defineStore('fontProject', () => {
     const bitmap = glyphSet.value.get(currentCharCode.value)
     if (!bitmap) return
     const bit = bitForColumn(grid.value.width, col)
-    bitmap[row] = on ? (bitmap[row] ?? 0) | bit : (bitmap[row] ?? 0) & ~bit
+    const before = bitmap[row] ?? 0
+    const after = on ? before | bit : before & ~bit
+    if (after === before) return
+    bitmap[row] = after
+    undoStack.value.push({ code: currentCharCode.value, row, before, after })
+    redoStack.value = []
+  }
+
+  // Shared by undo/redo so the two can't drift into asymmetric behavior:
+  // pop an entry off `from`, apply either its before or after value, switch
+  // to the Glyph it belongs to, then move it onto `to` for the reverse step.
+  function stepHistory(
+    from: HistoryEntry[],
+    to: HistoryEntry[],
+    valueOf: (entry: HistoryEntry) => number,
+  ): void {
+    const entry = from.pop()
+    if (!entry) return
+    const bitmap = glyphSet.value.get(entry.code)
+    if (bitmap) bitmap[entry.row] = valueOf(entry)
+    currentCharCode.value = entry.code
+    to.push(entry)
+  }
+
+  function undo(): void {
+    stepHistory(undoStack.value, redoStack.value, (entry) => entry.before)
+  }
+
+  function redo(): void {
+    stepHistory(redoStack.value, undoStack.value, (entry) => entry.after)
   }
 
   function paintPixel(row: number, col: number): void {
@@ -76,5 +120,9 @@ export const useFontProjectStore = defineStore('fontProject', () => {
     selectGlyph,
     nextGlyph,
     prevGlyph,
+    canUndo,
+    canRedo,
+    undo,
+    redo,
   }
 })
