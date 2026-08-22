@@ -587,4 +587,131 @@ describe('fontProject store', () => {
       expect(store.currentCharCode).toBe(store.characterSet[0])
     })
   })
+
+  describe('dirty / lastEditedAt', () => {
+    it('a brand-new project starts dirty (never synced to a file) with no edits yet', () => {
+      const store = useFontProjectStore()
+
+      store.createProject('My Font', { width: 8, height: 8 })
+
+      expect(store.dirty).toBe(true)
+      expect(store.lastEditedAt).toBeNull()
+    })
+
+    it('a real bitmap edit marks dirty and stamps lastEditedAt', () => {
+      const store = useFontProjectStore()
+      store.createProject('My Font', { width: 8, height: 8 })
+      store.markSynced()
+
+      store.paintPixel(0, 0)
+
+      expect(store.dirty).toBe(true)
+      expect(store.lastEditedAt).toEqual(expect.any(Number))
+    })
+
+    it('a no-op edit does not touch dirty or lastEditedAt', () => {
+      const store = useFontProjectStore()
+      store.createProject('My Font', { width: 8, height: 8 })
+      store.markSynced()
+
+      store.erasePixel(0, 0) // already off: no-op
+
+      expect(store.dirty).toBe(false)
+      expect(store.lastEditedAt).toBeNull()
+    })
+
+    it('undo and redo both mark dirty, since they mutate real bitmap content', () => {
+      const store = useFontProjectStore()
+      store.createProject('My Font', { width: 8, height: 8 })
+      store.paintPixel(0, 0)
+      store.markSynced()
+
+      store.undo()
+      expect(store.dirty).toBe(true)
+
+      store.markSynced()
+      store.redo()
+      expect(store.dirty).toBe(true)
+    })
+
+    it('markSynced clears dirty but leaves lastEditedAt untouched', () => {
+      const store = useFontProjectStore()
+      store.createProject('My Font', { width: 8, height: 8 })
+      store.paintPixel(0, 0)
+      const editedAt = store.lastEditedAt
+
+      store.markSynced()
+
+      expect(store.dirty).toBe(false)
+      expect(store.lastEditedAt).toBe(editedAt)
+    })
+
+    it('seedSyncStatus sets both fields directly', () => {
+      const store = useFontProjectStore()
+      store.createProject('My Font', { width: 8, height: 8 })
+
+      store.seedSyncStatus(false, 12345)
+
+      expect(store.dirty).toBe(false)
+      expect(store.lastEditedAt).toBe(12345)
+    })
+
+    it('createProject and restoreProject reset dirty/lastEditedAt to fresh defaults', () => {
+      const store = useFontProjectStore()
+      store.createProject('First', { width: 8, height: 8 })
+      store.paintPixel(0, 0)
+      store.markSynced()
+
+      store.createProject('Second', { width: 8, height: 8 })
+      expect(store.dirty).toBe(true)
+      expect(store.lastEditedAt).toBeNull()
+
+      store.paintPixel(0, 0)
+      store.restoreProject('project-1', {
+        name: 'Restored',
+        grid: { width: 8, height: 8 },
+        characterSet: store.characterSet,
+        glyphSet: new Map(),
+      })
+      expect(store.dirty).toBe(true)
+      expect(store.lastEditedAt).toBeNull()
+    })
+  })
+
+  describe('renameProject', () => {
+    it('renames the currently open project', () => {
+      const store = useFontProjectStore()
+      store.createProject('Original', { width: 8, height: 8 })
+
+      const ok = store.renameProject('Renamed')
+
+      expect(ok).toBe(true)
+      expect(store.name).toBe('Renamed')
+    })
+
+    it('trims whitespace and rejects a blank name, leaving the name unchanged', () => {
+      const store = useFontProjectStore()
+      store.createProject('Original', { width: 8, height: 8 })
+
+      expect(store.renameProject('  Padded  ')).toBe(true)
+      expect(store.name).toBe('Padded')
+
+      expect(store.renameProject('   ')).toBe(false)
+      expect(store.name).toBe('Padded')
+    })
+  })
+
+  describe('closeProject', () => {
+    it('returns to the no-project-open state', () => {
+      const store = useFontProjectStore()
+      store.createProject('My Font', { width: 8, height: 8 })
+      store.paintPixel(0, 0)
+
+      store.closeProject()
+
+      expect(store.hasProject).toBe(false)
+      expect(store.currentProjectId).toBeNull()
+      expect(store.canUndo).toBe(false)
+    })
+  })
 })

@@ -107,10 +107,10 @@ describe('ProjectListView', () => {
     await vi.waitFor(() => expect(useFontProjectStore().name).toBe('Second Font'))
 
     await vi.waitFor(() =>
-      expect(wrapper.findAll('[data-testid="project-switcher-item"]')).toHaveLength(2),
+      expect(wrapper.findAll('[data-testid="project-table-open"]')).toHaveLength(2),
     )
     const names = wrapper
-      .findAll('[data-testid="project-switcher-item"]')
+      .findAll('[data-testid="project-table-open"]')
       .map((i) => i.text())
       .sort()
     expect(names).toEqual(['First Font', 'Second Font'])

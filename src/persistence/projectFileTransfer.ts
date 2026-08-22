@@ -7,19 +7,21 @@ import {
 } from '@/lib/projectFile'
 
 // Triggers a browser download of the current Font Project as a
-// `.nanoglyph.json` Project File. Revoking the object URL is deferred to a
-// macrotask so the click has a chance to be processed first — revoking
-// synchronously can cancel the download in some browsers. The DOM steps are
-// wrapped so the URL still gets revoked (rather than leaking for the rest of
-// the session) even if one of them throws.
-export function downloadProjectFile(state: ProjectState): void {
+// `.nanoglyph.json` Project File, and returns the filename used — so a
+// caller can record it as this project's most recent file sync. Revoking
+// the object URL is deferred to a macrotask so the click has a chance to be
+// processed first — revoking synchronously can cancel the download in some
+// browsers. The DOM steps are wrapped so the URL still gets revoked (rather
+// than leaking for the rest of the session) even if one of them throws.
+export function downloadProjectFile(state: ProjectState): string {
+  const fileName = projectFileName(state.name)
   const blob = new Blob([serializeProjectFile(state)], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
 
   try {
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = projectFileName(state.name)
+    anchor.download = fileName
     // Some browsers only honor a programmatic click's `download` attribute
     // when the anchor is attached to the document.
     document.body.appendChild(anchor)
@@ -28,6 +30,8 @@ export function downloadProjectFile(state: ProjectState): void {
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 0)
   }
+
+  return fileName
 }
 
 // Reads a user-selected file (from an <input type="file">) as a Project

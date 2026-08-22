@@ -16,12 +16,12 @@ function sampleState(): ProjectState {
 }
 
 describe('downloadProjectFile', () => {
-  it('clicks a download anchor named after the project, pointing at a Blob URL', () => {
+  it('clicks a download anchor named after the project, pointing at a Blob URL, and returns that filename', () => {
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     const createObjectURLSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock-url')
     const revokeObjectURLSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
 
-    downloadProjectFile(sampleState())
+    const fileName = downloadProjectFile(sampleState())
 
     expect(createObjectURLSpy).toHaveBeenCalledOnce()
     const blob = createObjectURLSpy.mock.calls[0]![0] as Blob
@@ -31,6 +31,7 @@ describe('downloadProjectFile', () => {
     const anchor = clickSpy.mock.instances[0] as HTMLAnchorElement
     expect(anchor.download).toBe('My-Font.nanoglyph.json')
     expect(anchor.href).toBe('blob:mock-url')
+    expect(fileName).toBe('My-Font.nanoglyph.json')
 
     clickSpy.mockRestore()
     createObjectURLSpy.mockRestore()

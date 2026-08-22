@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { updateProjectMetadata } from '@/persistence/autosave'
 import { downloadProjectFile, readProjectFile } from '@/persistence/projectFileTransfer'
 import { importAndOpenProject } from '@/persistence/projectSwitcher'
 import { useFontProjectStore } from '@/stores/fontProject'
@@ -9,7 +10,13 @@ const fileInput = ref<HTMLInputElement>()
 const importError = ref<string | null>(null)
 
 function exportProject(): void {
-  downloadProjectFile(fontProject.projectState)
+  const fileName = downloadProjectFile(fontProject.projectState)
+  const id = fontProject.currentProjectId
+  if (!id) return
+  fontProject.markSynced()
+  updateProjectMetadata(id, { sourceFileName: fileName, dirty: false }).catch((error: unknown) => {
+    console.error('Failed to record the exported Project File name:', error)
+  })
 }
 
 function promptImport(): void {
@@ -33,7 +40,7 @@ async function onFileSelected(event: Event): Promise<void> {
   // list) rather than overwriting whatever's currently open — the
   // currently open project is saved first, not discarded.
   try {
-    await importAndOpenProject(result.value)
+    await importAndOpenProject(result.value, file.name)
   } catch (error) {
     console.error('Failed to import Project File:', error)
     importError.value = 'Could not import the project. Please try again.'

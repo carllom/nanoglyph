@@ -22,7 +22,7 @@ test('multiple named Font Projects can be listed, switched between, and edited i
   await page.locator('.glyph-canvas [data-testid="pixel"][data-row="1"][data-col="1"]').click()
 
   await page.getByTestId('back-to-projects').click()
-  const items = page.getByTestId('project-switcher-item')
+  const items = page.getByTestId('project-table-open')
   await expect(items).toHaveCount(2)
   await expect(items.filter({ hasText: 'Alpha Font' })).toBeVisible()
   await expect(items.filter({ hasText: 'Beta Font' })).toBeVisible()

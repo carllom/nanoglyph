@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { type Grid, blankGlyph, bitForColumn, isBitSet } from '@/lib/bitmap'
 import { CHARACTER_SET_MIN, characterSetCodes } from '@/lib/characterSet'
 import { validateGridSize } from '@/lib/gridSize'
+import { normalizeProjectName } from '@/lib/projectName'
 import type { ProjectState } from '@/lib/projectFile'
 
 export type { Grid }
@@ -53,6 +54,21 @@ export const useFontProjectStore = defineStore('fontProject', () => {
   const redoStack = ref<Stroke[]>([])
   const canUndo = computed(() => undoStack.value.length > 0)
   const canRedo = computed(() => redoStack.value.length > 0)
+
+  // Whether any Glyph bitmap has been altered since this Font Project was
+  // last synced with a file (exported or imported) — a latch, not a content
+  // diff: undoing back to the exact synced state still reads as dirty, same
+  // as any other editor's undo history. Starts true because a brand-new
+  // project has never been synced to a file at all, so nothing in it is
+  // "exported" yet. The persistence layer (not this store) is what actually
+  // knows about file-sync events — see seedSyncStatus/markSynced below.
+  const dirty = ref<boolean>(true)
+  // Timestamp of the most recent real bitmap mutation (paint/erase/undo/
+  // redo), or null if this Font Project has never been edited. Distinct
+  // from `dirty`: this exists so the persistence layer's autosave can stamp
+  // an accurate "last updated" time without also bumping it on a no-op
+  // re-save (e.g. flushing on project switch) that didn't touch content.
+  const lastEditedAt = ref<number | null>(null)
   // The Stroke currently being built by beginStroke/setPixel/endStroke, or
   // null when no Stroke is open (every setPixel call is then its own
   // one-entry Stroke). Plain `let`, not a ref: nothing reactive needs to
@@ -60,19 +76,33 @@ export const useFontProjectStore = defineStore('fontProject', () => {
   // needs.
   let activeStroke: Stroke | null = null
 
+  // Shared by loadState/closeProject: resets everything that isn't itself
+  // "which project is open and what it contains" — undo/redo history and
+  // sync-status tracking neither carry over from one open project to
+  // another, nor survive closing the current one. dirty/lastEditedAt reset
+  // to "fresh, never edited" here; the persistence layer follows up with
+  // seedSyncStatus once it's read the real sync history from storage (when
+  // adopting an existing project), but this keeps the store internally
+  // consistent for the brief window before that async read resolves.
+  function resetHistoryAndSyncStatus(): void {
+    currentCharCode.value = characterSet[0] ?? CHARACTER_SET_MIN
+    undoStack.value = []
+    redoStack.value = []
+    activeStroke = null
+    dirty.value = true
+    lastEditedAt.value = null
+  }
+
   // Shared by createProject/restoreProject so "start editing this Font
   // Project" is one code path regardless of whether its Glyph Set is fresh
-  // or came from an autosave: adopt the id/name/Grid/glyphs, reset history
-  // and the current glyph, and mark a project as open.
+  // or came from an autosave: adopt the id/name/Grid/glyphs, reset history,
+  // and mark a project as open.
   function loadState(id: string, newName: string, size: Grid, glyphs: Map<number, number[]>): void {
     currentProjectId.value = id
     name.value = newName
     grid.value = { ...size }
     glyphSet.value = glyphs
-    currentCharCode.value = characterSet[0] ?? CHARACTER_SET_MIN
-    undoStack.value = []
-    redoStack.value = []
-    activeStroke = null
+    resetHistoryAndSyncStatus()
     hasProject.value = true
   }
 
@@ -83,11 +113,11 @@ export const useFontProjectStore = defineStore('fontProject', () => {
   // checks before ever reaching here, but the store re-validates rather
   // than trusting any caller blindly, matching setPixel's bounds-checking.
   function createProject(rawName: string, size: Grid): boolean {
-    const trimmedName = rawName.trim()
-    if (trimmedName.length === 0) return false
+    const normalizedName = normalizeProjectName(rawName)
+    if (normalizedName === null) return false
     if (validateGridSize(size) !== null) return false
 
-    loadState(crypto.randomUUID(), trimmedName, size, blankGlyphSet(size.height))
+    loadState(crypto.randomUUID(), normalizedName, size, blankGlyphSet(size.height))
     return true
   }
 
@@ -122,6 +152,15 @@ export const useFontProjectStore = defineStore('fontProject', () => {
     return isBitSet(glyph.value, grid.value, row, col)
   }
 
+  // Marks the Font Project as having real, unsynced bitmap changes. Called
+  // from every site that actually mutates a Glyph's bitmap (a real setPixel
+  // change, and undo/redo applying a Stroke) — never from navigation or
+  // administrative re-saves, which don't touch bitmap content at all.
+  function markEdited(): void {
+    dirty.value = true
+    lastEditedAt.value = Date.now()
+  }
+
   function setPixel(row: number, col: number, on: boolean): void {
     if (row < 0 || row >= grid.value.height || col < 0 || col >= grid.value.width) return
     const bitmap = glyphSet.value.get(currentCharCode.value)
@@ -131,6 +170,7 @@ export const useFontProjectStore = defineStore('fontProject', () => {
     const after = on ? before | bit : before & ~bit
     if (after === before) return
     bitmap[row] = after
+    markEdited()
     const entry: HistoryEntry = { code: currentCharCode.value, row, before, after }
     if (activeStroke) {
       // Pushed lazily, on the Stroke's first real entry, so a Stroke that
@@ -174,6 +214,7 @@ export const useFontProjectStore = defineStore('fontProject', () => {
       if (bitmap) bitmap[entry.row] = valueOf(entry)
       currentCharCode.value = entry.code
     }
+    markEdited()
     to.push(stroke)
   }
 
@@ -228,6 +269,44 @@ export const useFontProjectStore = defineStore('fontProject', () => {
     stepGlyph(-1)
   }
 
+  // Renames the currently open Font Project in place (no id/history change).
+  // Returns false and makes no change for a blank/whitespace-only name,
+  // matching createProject's own validation.
+  function renameProject(rawName: string): boolean {
+    const normalized = normalizeProjectName(rawName)
+    if (normalized === null) return false
+    name.value = normalized
+    return true
+  }
+
+  // Seeds dirty/lastEditedAt from a project's persisted sync history right
+  // after createProject/restoreProject — the persistence layer's job, since
+  // this store has no notion of files or IndexedDB metadata itself.
+  function seedSyncStatus(isDirty: boolean, editedAt: number | null): void {
+    dirty.value = isDirty
+    lastEditedAt.value = editedAt
+  }
+
+  // Clears the dirty latch after a successful export or import — the
+  // currently open Font Project's bitmaps now match a file again.
+  // lastEditedAt is untouched: it still records when content was last
+  // actually edited, independent of sync status.
+  function markSynced(): void {
+    dirty.value = false
+  }
+
+  // Returns to the "no Font Project open" state, e.g. after deleting the
+  // currently open project. Mirrors loadState's resets for the fields that
+  // matter once hasProject is false.
+  function closeProject(): void {
+    currentProjectId.value = null
+    name.value = ''
+    grid.value = { ...GRID_8X8 }
+    glyphSet.value = blankGlyphSet(GRID_8X8.height)
+    resetHistoryAndSyncStatus()
+    hasProject.value = false
+  }
+
   return {
     name,
     hasProject,
@@ -253,5 +332,11 @@ export const useFontProjectStore = defineStore('fontProject', () => {
     redo,
     beginStroke,
     endStroke,
+    dirty,
+    lastEditedAt,
+    renameProject,
+    seedSyncStatus,
+    markSynced,
+    closeProject,
   }
 })

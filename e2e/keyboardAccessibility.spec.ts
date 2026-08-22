@@ -62,10 +62,10 @@ test('all UI chrome -- buttons, inputs, navigation, project list -- is reachable
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('continue-editing')).toBeVisible()
 
-  // Project list chrome, in DOM/tab order: the switcher entry, New Project,
-  // the file controls, then whichever of "Continue editing" / the creation
-  // form is showing.
-  await tabTo(page, page.getByTestId('project-switcher-item').filter({ hasText: 'Keyboard Font' }))
+  // Project list chrome, in DOM/tab order: the saved-project table's open
+  // button, New Project, the file controls, then whichever of "Continue
+  // editing" / the creation form is showing.
+  await tabTo(page, page.getByTestId('project-table-open').filter({ hasText: 'Keyboard Font' }))
 
   await tabTo(page, page.getByTestId('new-project-button'))
   await page.keyboard.press(' ')

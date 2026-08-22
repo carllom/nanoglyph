@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
-import { useAutosave } from '../useAutosave'
+import { cancelPendingAutosave, useAutosave } from '../useAutosave'
 import { useFontProjectStore } from '@/stores/fontProject'
 import * as autosaveModule from '../autosave'
 import * as db from '../db'
@@ -121,5 +121,94 @@ describe('useAutosave', () => {
 
     expect(store.currentProjectId).toBe('migrated-1')
     expect(store.name).toBe('Migrated Font')
+    // No metadata was actually saved under the mocked id, so this falls
+    // back to "never synced" defaults rather than throwing.
+    expect(store.dirty).toBe(true)
+    expect(store.lastEditedAt).toBeNull()
+  })
+
+  describe('sync status seeding on restore', () => {
+    it('seeds dirty/lastEditedAt from the persisted metadata of the last-opened project', async () => {
+      vi.spyOn(autosaveModule, 'loadProject').mockResolvedValue({
+        name: 'Resumed Font',
+        grid: { width: 8, height: 8 },
+        characterSet: [65],
+        glyphSet: new Map([[65, [1, 2, 3, 4, 5, 6, 7, 8]]]),
+      })
+      await autosaveModule.saveLastOpenedProjectId('project-1')
+      await autosaveModule.saveProjectMetadata('project-1', {
+        lastUpdatedAt: 777,
+        sourceFileName: 'resumed.nanoglyph.json',
+        dirty: false,
+      })
+      const store = useFontProjectStore()
+
+      mount(Host)
+      await vi.waitFor(() => expect(store.hasProject).toBe(true))
+
+      expect(store.dirty).toBe(false)
+      expect(store.lastEditedAt).toBe(777)
+    })
+  })
+
+  describe('cancelPendingAutosave', () => {
+    it('cancels a scheduled write so it never lands', async () => {
+      const store = useFontProjectStore()
+      store.createProject('My Font', { width: 8, height: 8 })
+      const id = store.currentProjectId!
+      const saveSpy = vi.spyOn(db, 'saveRecord').mockResolvedValue(undefined)
+      mount(Host)
+      store.paintPixel(0, 0)
+      // Let the watchEffect's reactive rerun (triggered by the edit) settle
+      // and reschedule its debounce timer before we cancel it — otherwise
+      // we'd only cancel the mount-triggered run's timer, and the edit's
+      // own rerun (batched as a microtask) would schedule a fresh one after.
+      await flushPromises()
+
+      cancelPendingAutosave()
+      await new Promise((resolve) => setTimeout(resolve, 600))
+
+      expect(saveSpy.mock.calls.find(([key]) => key === id)).toBeUndefined()
+    })
+  })
+
+  describe('metadata written alongside the debounced autosave', () => {
+    it('bumps lastUpdatedAt and mirrors dirty after a real edit', async () => {
+      const store = useFontProjectStore()
+      store.createProject('My Font', { width: 8, height: 8 })
+      const id = store.currentProjectId!
+      mount(Host)
+      await flushPromises()
+
+      store.paintPixel(0, 0)
+
+      await vi.waitFor(
+        async () => {
+          const metadata = await autosaveModule.loadProjectMetadata(id)
+          expect(metadata?.dirty).toBe(true)
+          expect(metadata?.lastUpdatedAt).toEqual(expect.any(Number))
+        },
+        { timeout: 2000 },
+      )
+    })
+
+    it('does not clobber the create-time lastUpdatedAt with a no-op re-save before any edit', async () => {
+      const store = useFontProjectStore()
+      store.createProject('My Font', { width: 8, height: 8 })
+      const id = store.currentProjectId!
+      await autosaveModule.saveProjectMetadata(id, {
+        lastUpdatedAt: 4242,
+        sourceFileName: null,
+        dirty: true,
+      })
+      mount(Host)
+
+      // No edit happens; just let the mount-triggered effect's debounced
+      // write settle.
+      await new Promise((resolve) => setTimeout(resolve, 600))
+
+      const metadata = await autosaveModule.loadProjectMetadata(id)
+      expect(metadata?.lastUpdatedAt).toBe(4242)
+    })
   })
 })

@@ -1,9 +1,17 @@
 import 'fake-indexeddb/auto'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { createAndOpenProject, importAndOpenProject, switchToProject } from '../projectSwitcher'
-import { listSavedProjects, loadProject } from '../autosave'
+import {
+  createAndOpenProject,
+  deleteProject,
+  importAndOpenProject,
+  renameProject,
+  switchToProject,
+} from '../projectSwitcher'
+import { loadProject, loadProjectMetadata, listSavedProjects } from '../autosave'
 import * as autosaveModule from '../autosave'
+import * as useAutosaveModule from '../useAutosave'
+import * as db from '../db'
 import { useFontProjectStore } from '@/stores/fontProject'
 import type { ProjectState } from '@/lib/projectFile'
 
@@ -148,7 +156,7 @@ describe('projectSwitcher', () => {
       const firstId = fontProject.currentProjectId!
       fontProject.paintPixel(0, 0)
 
-      await importAndOpenProject(sampleState())
+      await importAndOpenProject(sampleState(), 'imported.nanoglyph.json')
 
       expect(fontProject.name).toBe('Imported Font')
       expect(fontProject.currentProjectId).not.toBe(firstId)
@@ -159,6 +167,160 @@ describe('projectSwitcher', () => {
 
       const names = (await listSavedProjects()).map((p) => p.name).sort()
       expect(names).toEqual(['First', 'Imported Font'])
+    })
+
+    it('records the source filename and starts clean (not dirty)', async () => {
+      const fontProject = useFontProjectStore()
+
+      await importAndOpenProject(sampleState(), 'imported.nanoglyph.json')
+
+      expect(fontProject.dirty).toBe(false)
+      expect(fontProject.lastEditedAt).toBeNull()
+      const metadata = await loadProjectMetadata(fontProject.currentProjectId!)
+      expect(metadata?.sourceFileName).toBe('imported.nanoglyph.json')
+      expect(metadata?.dirty).toBe(false)
+    })
+  })
+
+  describe('renameProject', () => {
+    it('renames the currently open project and persists it', async () => {
+      const fontProject = useFontProjectStore()
+      await createAndOpenProject('Original', { width: 8, height: 8 })
+      const id = fontProject.currentProjectId!
+
+      const ok = await renameProject(id, 'Renamed')
+
+      expect(ok).toBe(true)
+      expect(fontProject.name).toBe('Renamed')
+      expect((await loadProject(id))!.name).toBe('Renamed')
+    })
+
+    it('renames a saved project that is not the currently open one', async () => {
+      const fontProject = useFontProjectStore()
+      await createAndOpenProject('First', { width: 8, height: 8 })
+      const firstId = fontProject.currentProjectId!
+      await createAndOpenProject('Second', { width: 8, height: 8 })
+
+      const ok = await renameProject(firstId, 'Renamed First')
+
+      expect(ok).toBe(true)
+      expect((await loadProject(firstId))!.name).toBe('Renamed First')
+      // The currently open project (Second) is untouched.
+      expect(fontProject.name).toBe('Second')
+    })
+
+    it("bumps lastUpdatedAt in the renamed project's metadata", async () => {
+      const fontProject = useFontProjectStore()
+      await createAndOpenProject('Original', { width: 8, height: 8 })
+      const id = fontProject.currentProjectId!
+
+      await renameProject(id, 'Renamed')
+
+      const metadata = await loadProjectMetadata(id)
+      expect(metadata?.lastUpdatedAt).toEqual(expect.any(Number))
+    })
+
+    it('returns false and makes no change for a blank name', async () => {
+      const fontProject = useFontProjectStore()
+      await createAndOpenProject('Original', { width: 8, height: 8 })
+      const id = fontProject.currentProjectId!
+
+      const ok = await renameProject(id, '   ')
+
+      expect(ok).toBe(false)
+      expect(fontProject.name).toBe('Original')
+      expect((await loadProject(id))!.name).toBe('Original')
+    })
+
+    it('returns false for an id with no saved project', async () => {
+      const ok = await renameProject('missing-id', 'New Name')
+
+      expect(ok).toBe(false)
+    })
+  })
+
+  describe('deleteProject', () => {
+    it('removes a saved project that is not currently open', async () => {
+      const fontProject = useFontProjectStore()
+      await createAndOpenProject('First', { width: 8, height: 8 })
+      const firstId = fontProject.currentProjectId!
+      await createAndOpenProject('Second', { width: 8, height: 8 })
+
+      await deleteProject(firstId)
+
+      expect(await loadProject(firstId)).toBeNull()
+      expect(await loadProjectMetadata(firstId)).toBeNull()
+      // The currently open project is untouched.
+      expect(fontProject.name).toBe('Second')
+      expect(fontProject.hasProject).toBe(true)
+    })
+
+    it('deleting the currently open project returns the store to the no-project-open state', async () => {
+      const fontProject = useFontProjectStore()
+      await createAndOpenProject('Only Project', { width: 8, height: 8 })
+      const id = fontProject.currentProjectId!
+
+      await deleteProject(id)
+
+      expect(fontProject.hasProject).toBe(false)
+      expect(fontProject.currentProjectId).toBeNull()
+      expect(await loadProject(id)).toBeNull()
+    })
+
+    it('a switch away that completes while deleting the previously-open project is not reverted', async () => {
+      const fontProject = useFontProjectStore()
+      await createAndOpenProject('First', { width: 8, height: 8 })
+      const firstId = fontProject.currentProjectId!
+      await createAndOpenProject('Second', { width: 8, height: 8 })
+      const secondId = fontProject.currentProjectId!
+      await switchToProject(firstId) // First is open again, about to be deleted.
+
+      const realDeleteRecord = db.deleteRecord
+      const deleteSpy = vi
+        .spyOn(db, 'deleteRecord')
+        .mockImplementation(async (key: string): Promise<void> => {
+          if (key === firstId) await new Promise((resolve) => setTimeout(resolve, 20))
+          return realDeleteRecord(key)
+        })
+
+      // deleteProject(firstId) starts (isCurrent captured as true) but its
+      // deleteRecord is slowed; a switch to Second completes in that window.
+      const deletePromise = deleteProject(firstId)
+      await switchToProject(secondId)
+      await deletePromise
+      deleteSpy.mockRestore()
+
+      // The switch that already succeeded must not be silently reverted by
+      // the delete's now-stale "was current" check.
+      expect(fontProject.hasProject).toBe(true)
+      expect(fontProject.currentProjectId).toBe(secondId)
+      expect(fontProject.name).toBe('Second')
+      expect(await loadProject(firstId)).toBeNull()
+    })
+
+    it('cancels a pending autosave for the deleted project so it cannot be resurrected', async () => {
+      const cancelSpy = vi.spyOn(useAutosaveModule, 'cancelPendingAutosave')
+      const fontProject = useFontProjectStore()
+      await createAndOpenProject('Only Project', { width: 8, height: 8 })
+      const id = fontProject.currentProjectId!
+
+      await deleteProject(id)
+
+      expect(cancelSpy).toHaveBeenCalled()
+      cancelSpy.mockRestore()
+    })
+
+    it('does not cancel any autosave when deleting a project that is not currently open', async () => {
+      const cancelSpy = vi.spyOn(useAutosaveModule, 'cancelPendingAutosave')
+      const fontProject = useFontProjectStore()
+      await createAndOpenProject('First', { width: 8, height: 8 })
+      const firstId = fontProject.currentProjectId!
+      await createAndOpenProject('Second', { width: 8, height: 8 })
+
+      await deleteProject(firstId)
+
+      expect(cancelSpy).not.toHaveBeenCalled()
+      cancelSpy.mockRestore()
     })
   })
 })
