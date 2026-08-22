@@ -3,6 +3,9 @@ import {
   SCHEMA_VERSION,
   encodeProjectFile,
   decodeProjectFile,
+  serializeProjectFile,
+  parseProjectFile,
+  projectFileName,
   type ProjectState,
 } from '../projectFile'
 
@@ -136,7 +139,69 @@ describe('decodeProjectFile', () => {
     expect(result.ok).toBe(false)
   })
 
+  it('rejects a glyph bitmap whose row count does not match the grid height', () => {
+    const encoded = encodeProjectFile(sampleState())
+    const result = decodeProjectFile({
+      ...encoded,
+      glyphs: { ...encoded.glyphs, '65': [1, 2, 3] },
+    })
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error).toMatch(/65/)
+  })
+
   it('exposes the current schema version', () => {
     expect(SCHEMA_VERSION).toBe(1)
+  })
+})
+
+describe('serializeProjectFile / parseProjectFile', () => {
+  it('round-trips a Project State through serialize -> parse losslessly', () => {
+    const state = sampleState()
+    const text = serializeProjectFile(state)
+    const result = parseProjectFile(text)
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.value.name).toBe(state.name)
+    expect(result.value.grid).toEqual(state.grid)
+    expect(result.value.characterSet).toEqual(state.characterSet)
+    expect(result.value.glyphSet).toEqual(state.glyphSet)
+  })
+
+  it('serializes as pretty-printed JSON', () => {
+    const text = serializeProjectFile(sampleState())
+
+    expect(text).toContain('\n')
+    expect(JSON.parse(text)).toEqual(encodeProjectFile(sampleState()))
+  })
+
+  it('rejects text that is not valid JSON', () => {
+    const result = parseProjectFile('not json at all {')
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error).toMatch(/JSON/i)
+  })
+
+  it('rejects valid JSON that is not a valid Project File', () => {
+    const result = parseProjectFile(JSON.stringify({ foo: 'bar' }))
+
+    expect(result.ok).toBe(false)
+  })
+})
+
+describe('projectFileName', () => {
+  it('builds a .nanoglyph.json filename from the project name', () => {
+    expect(projectFileName('My Font')).toBe('My-Font.nanoglyph.json')
+  })
+
+  it('collapses non-filename-safe characters and trims leading/trailing hyphens', () => {
+    expect(projectFileName('  Weird!! Name??  ')).toBe('Weird-Name.nanoglyph.json')
+  })
+
+  it('falls back to a generic stem when the name has no safe characters', () => {
+    expect(projectFileName('!!!')).toBe('font-project.nanoglyph.json')
   })
 })

@@ -85,7 +85,7 @@ export function decodeProjectFile(data: unknown): DecodeResult {
   const glyphSet = new Map<number, number[]>()
   for (const code of raw.characterSet) {
     const bitmap = glyphsRaw[String(code)]
-    if (!isNumberArray(bitmap)) {
+    if (!isNumberArray(bitmap) || bitmap.length !== raw.grid.height) {
       return { ok: false, error: `Project File is missing a valid glyph for code point ${code}.` }
     }
     glyphSet.set(code, [...bitmap])
@@ -100,4 +100,35 @@ export function decodeProjectFile(data: unknown): DecodeResult {
       glyphSet,
     },
   }
+}
+
+// Pretty-printed so an exported Project File is readable/diffable if a user
+// opens it directly.
+export function serializeProjectFile(state: ProjectState): string {
+  return JSON.stringify(encodeProjectFile(state), null, 2)
+}
+
+// Parses a raw file's text contents (untrusted: could be foreign JSON, or
+// not JSON at all) into a ProjectState, going through the same validation
+// decodeProjectFile applies to any other untrusted source.
+export function parseProjectFile(text: string): DecodeResult {
+  let data: unknown
+  try {
+    data = JSON.parse(text)
+  } catch {
+    return { ok: false, error: 'Project File is not valid JSON.' }
+  }
+  return decodeProjectFile(data)
+}
+
+// Derives an export filename from the Font Project's name, e.g. "My Font"
+// -> "My-Font.nanoglyph.json". Falls back to a generic stem when the name
+// has no filename-safe characters at all (still normally unreachable, since
+// createProject already rejects a blank name).
+export function projectFileName(name: string): string {
+  const stem = name
+    .trim()
+    .replace(/[^a-z0-9]+/gi, '-')
+    .replace(/^-+|-+$/g, '')
+  return `${stem.length > 0 ? stem : 'font-project'}.nanoglyph.json`
 }
