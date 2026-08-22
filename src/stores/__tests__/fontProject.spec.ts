@@ -91,4 +91,60 @@ describe('fontProject store', () => {
     expect(store.isPixelSet(8, 0)).toBe(false)
     expect(store.isPixelSet(0, 20)).toBe(false)
   })
+
+  describe('Character Set and Glyph Set', () => {
+    it('covers printable ASCII 32-126, one code per Glyph', () => {
+      const store = useFontProjectStore()
+
+      expect(store.characterSet).toHaveLength(95)
+      expect(store.characterSet[0]).toBe(32)
+      expect(store.characterSet[store.characterSet.length - 1]).toBe(126)
+      expect(store.glyphSet.size).toBe(95)
+    })
+
+    it('starts on the first code point in the Character Set', () => {
+      const store = useFontProjectStore()
+
+      expect(store.currentCharCode).toBe(32)
+    })
+
+    it('gives every code point its own independent blank Glyph', () => {
+      const store = useFontProjectStore()
+
+      store.paintPixel(0, 0)
+      store.selectGlyph(65)
+
+      expect(store.glyph).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
+
+      store.selectGlyph(32)
+      expect(store.glyph[0]).toBe(0b10000000)
+    })
+
+    it('selectGlyph switches the current Glyph and ignores codes outside the Character Set', () => {
+      const store = useFontProjectStore()
+
+      store.selectGlyph(65)
+      expect(store.currentCharCode).toBe(65)
+
+      store.selectGlyph(9999)
+      expect(store.currentCharCode).toBe(65)
+    })
+
+    it('nextGlyph/prevGlyph step through the Character Set in order and wrap around', () => {
+      const store = useFontProjectStore()
+
+      store.nextGlyph()
+      expect(store.currentCharCode).toBe(33)
+
+      store.prevGlyph()
+      expect(store.currentCharCode).toBe(32)
+
+      store.prevGlyph()
+      expect(store.currentCharCode).toBe(126)
+
+      store.selectGlyph(126)
+      store.nextGlyph()
+      expect(store.currentCharCode).toBe(32)
+    })
+  })
 })

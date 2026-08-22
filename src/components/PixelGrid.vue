@@ -8,10 +8,14 @@ const props = withDefaults(
     bitmap: number[]
     interactive?: boolean
     pixelSize?: number
+    showGridLines?: boolean
+    bordered?: boolean
   }>(),
   {
     interactive: false,
     pixelSize: 32,
+    showGridLines: true,
+    bordered: true,
   },
 )
 
@@ -115,7 +119,7 @@ function onGridMouseMove(event: MouseEvent) {
   <div
     ref="gridEl"
     class="pixel-grid"
-    :class="{ 'pixel-grid--interactive': interactive }"
+    :class="{ 'pixel-grid--interactive': interactive, 'pixel-grid--borderless': !bordered }"
     :style="gridStyle"
     @mousedown="onGridMouseDown"
     @mousemove="onGridMouseMove"
@@ -127,7 +131,10 @@ function onGridMouseMove(event: MouseEvent) {
       v-for="cell in cells"
       :key="`${cell.row}-${cell.col}`"
       class="pixel"
-      :class="{ 'pixel--on': isBitSet(bitmap, grid, cell.row, cell.col) }"
+      :class="{
+        'pixel--on': isBitSet(bitmap, grid, cell.row, cell.col),
+        'pixel--no-lines': !showGridLines,
+      }"
       data-testid="pixel"
       :data-row="cell.row"
       :data-col="cell.col"
@@ -153,5 +160,13 @@ function onGridMouseMove(event: MouseEvent) {
 .pixel-grid--interactive {
   cursor: pointer;
   user-select: none;
+}
+
+.pixel-grid--borderless {
+  border: none;
+}
+
+.pixel--no-lines {
+  border: none;
 }
 </style>
